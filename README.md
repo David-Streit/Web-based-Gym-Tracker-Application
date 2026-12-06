@@ -1,8 +1,8 @@
 # Gym Progress Tracker - Web Edition
 
-**Current stage:** Milestone 1 - design draft. This README is updated throughout the project; we do not start a separate document for each milestone.
+**Current stage:** Integration / submission readiness (coaching on 7 December 2026). One README is kept and updated throughout the project. Sections 1-2 are the Milestone 1 design draft; section 3 documents the current implementation, section 4 what we checked, and section 5 the progress, open issues and questions.
 
-Later sections (implementation, execution, integration) will be added from the fourth theory session onwards. For now, this document records our design draft, decisions and open questions.
+**Quick links:** [Run it](#31-run-the-current-version) · [Architecture](#32-architecture) · [API](#34-rest-api-contract) · [Security](#35-security) · [Checks and tests](#4-what-we-checked) · [Status and questions](#5-progress-and-questions-for-coaching)
 
 ## Project overview
 
@@ -13,7 +13,7 @@ We are **not starting from zero**. In the Advanced Programming module our group 
 In this module we transform it into a proper **web-based application**:
 
 - a documented **REST API** (FastAPI, as in class) that exposes the existing business logic and data independently of the user interface,
-- a web frontend that is usable **on a phone in the gym** as well as on desktop (frontend technology still undecided, see section 3),
+- a web frontend that is usable **on a phone in the gym** as well as on desktop (decided: server-rendered pages with FastAPI + Jinja2 + Bootstrap, see section 3),
 - a small number of **new features**, starting with logging exercises and sets inside a workout (see *Initial scope*).
 
 ### Team and initial responsibilities
@@ -27,42 +27,7 @@ In this module we transform it into a proper **web-based application**:
 
 These are starting responsibilities, not permanent silos. Everyone reviews each other's work and should be able to explain the whole draft. Responsibilities will be rotated as needed.
 
-## Run the web app locally (branch `jinja-frontend`)
-
-The web edition is one FastAPI application: server-rendered pages (Jinja2 + Bootstrap) under `/` and the REST API under `/api`. Both call the same service classes in `services/`.
-
-```bash
-cd Advanced_Programming-main
-python -m venv .venv
-source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-uvicorn api.main:app --reload
-```
-
-- Web pages: http://127.0.0.1:8000/ (register, then "Log workout"; about 55 common exercises are built in, own exercises can be added under "Exercises")
-- "Workouts" shows the weekly overview: the week's workouts and a muscle heatmap (green = trained once, yellow = twice, red = three times or more). A muscle group counts if it was ticked or if one of the workout's exercises belongs to it.
-- "Bodyweight tracker" is a separate tab: daily weight entries, a goal weight, progress to the goal and the history (API: `/api/bodyweight`).
-- Logging is flexible: a workout needs at least one muscle group or one exercise; sets, weight and reps are optional.
-- API docs (Swagger): http://127.0.0.1:8000/docs (use **Authorize** with your username and password to get a bearer token)
-- Tests: `python -m pytest` (from `Advanced_Programming-main/`)
-- The SQLite database is created in `Advanced_Programming-main/data/gym_tracker.db`. Delete that file to start fresh.
-- An admin account is created on first start (`admin` / `admin123`, change with `ADMIN_USERNAME` / `ADMIN_PASSWORD`). Admins cannot log workouts, so the workout pages and endpoints answer them with 403.
-- Behind HTTPS, set `COOKIE_SECURE=1` so the session cookie is only sent over HTTPS.
-
-### Security in the "log a workout" workflow
-
-| Check | Web pages | REST API |
-|---|---|---|
-| Identity | Login form, password verified with `pwdlib`; random session id in an HttpOnly, SameSite=Lax cookie; session data stays on the server (`web/sessions.py`) | `POST /api/auth/token` returns an opaque bearer token |
-| Not signed in | Redirect to `/login` | 401 |
-| Permission (role from the database, `services/permissions.py`) | 403 page for admins | 403 for admins |
-| Ownership (another user's workout id) | 404 | 404 |
-| CSRF | Hidden token in every POST form, compared with the server-side session; mismatch → 403 | Not needed (no cookies) |
-| Validation (business rules in `WorkoutService`) | Form shown again with the error and all inputs kept (400) | 400 / 422 |
-
-Successful form posts redirect with 303 (Post/Redirect/Get), so refreshing does not save twice. The tests in `tests/test_web_and_api_security.py` check each row of this table.
-
-## 1. Analysis
+## 1. Analysis (Milestone 1)
 
 ### Scenario, users and goals
 
@@ -111,6 +76,8 @@ Successful form posts redirect with 303 (Post/Redirect/Get), so refreshing does 
 
 ## 2. Design
 
+> This section is the **Milestone 1 design draft**. It is kept for traceability; where the implementation differs, section 3 describes the current state and section 5 lists the decisions that changed.
+
 ### Screens and navigation
 
 The existing NiceGUI screens are our starting point (see screenshots in the [Advanced Programming repository](https://github.com/georgvondembussche/Advanced_Programming/tree/main/static/New%20UI)): login, register, dashboard, new/edit workout, weekly summary with heatmap, PR tracker and weight tracker.
@@ -128,9 +95,9 @@ Navigation: a bottom navigation bar on mobile (Dashboard · New workout · Week 
 
 ### Domain concepts and example data
 
-Sample JSON (fictional data) is stored in [`docs/examples/`](docs/examples/):
+Sample JSON (fictional data) is stored in [`docs/examples/`](docs/examples/). The `*-milestone1.json` files are the original design draft; the files without that suffix match the implemented API (see section 3.4):
 
-- [`exercises.json`](docs/examples/exercises.json) — muscle groups and a user's exercise list
+- [`exercises.json`](docs/examples/exercises.json) — a user's exercise list (built-in and custom)
 - [`workout-session-request.json`](docs/examples/workout-session-request.json) — what the client sends to create a workout
 - [`workout-session-response.json`](docs/examples/workout-session-response.json) — what the server returns after saving
 
@@ -205,36 +172,220 @@ Workout sessions are the **core entity** for which the API will provide full CRU
 - **Strong / Hevy** (mobile workout loggers): the "add set copies the previous set" interaction and large inputs designed for use between sets are what we want to adopt for our mobile screens. We want to improve on them by putting the weekly muscle balance (heatmap) front and centre rather than hiding it in statistics.
 - **wger** (open-source workout manager with a public REST API, [wger.de](https://wger.de)): its exercise data links exercises to primary and secondary muscles, which is relevant to our open question about secondary muscle groups. We do not plan to integrate it.
 
-## 3. Project management
+## 3. Implementation (current state)
+
+### 3.1 Run the current version
+
+Everything runs as **one process**: a FastAPI application that serves both the web pages and the REST API. Python 3.11+ is required.
+
+```bash
+cd Advanced_Programming-main
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn api.main:app --reload
+```
+
+| What | Where |
+|---|---|
+| Web app | http://127.0.0.1:8000/ → redirects to the login page. Register a fictional account, then use "Log workout". |
+| API documentation (Swagger / OpenAPI) | http://127.0.0.1:8000/docs → **Authorize** with username and password to get a bearer token |
+| Tests | `python -m pytest` (run from `Advanced_Programming-main/`) |
+| Database | SQLite file `Advanced_Programming-main/data/gym_tracker.db`, created on first start (git-ignored). Delete it to start fresh. Older databases are upgraded automatically on startup. |
+| Admin account | Created on first start. Set `ADMIN_USERNAME` / `ADMIN_PASSWORD` before the first start; otherwise a local-only default is used (see `db/engine.py`). Admins cannot log workouts or bodyweight (403). |
+| HTTPS deployments | Set `COOKIE_SECURE=1` so the session cookie is only sent over HTTPS. |
+
+**GitHub Codespaces:** open a Codespace on `main`, run the commands above (a virtual environment is optional there), then open port **8000** in the *Ports* tab (globe icon). Each new Codespace needs the `pip install` once.
+
+**Sample data:** no seed users are created. Register any fictional user; about 55 common exercises (with muscle groups) and the 7 muscle groups are seeded automatically. Fictional request/response examples are in [`docs/examples/`](docs/examples/).
+
+### 3.2 Architecture
+
+```
+Browser (HTML forms, Bootstrap)            API client (Swagger /docs, curl, tests)
+        │  session cookie + CSRF token               │  Authorization: Bearer <token>
+        ▼                                            ▼
+web/pages.py  (Jinja2 page routes)        api/routes/*.py  (JSON REST routes)
+        │  login → permission check                  │  token → permission check
+        └──────────────────┬─────────────────────────┘
+                           ▼
+          services/  (WorkoutService, WeightService, AuthService)
+          business rules, validation, ownership checks
+                           ▼
+          models/ + db/  (SQLAlchemy ORM, SQLite)
+```
+
+- **Frontend choice:** server-rendered HTML with **FastAPI + Jinja2 + Bootstrap 5** (course slides 07/07A). Reasons: no separate JavaScript build, forms work on any phone browser, the same Python services can be reused directly, and login with a server-side session matches the course's security pattern (08A). The old NiceGUI interface (`ui/`, started with `python main.py`) still exists but is no longer developed.
+- **One set of business rules:** the Jinja page routes and the REST API routes never touch the database. Both call the same service methods (for example `WorkoutService.log_workout`), so validation and ownership checks are identical for both.
+- **HTML is produced on the server** (`web/templates/`, shared `base.html` with the navigation). The browser does not call the JSON API; it submits forms to the page routes, which call the services and render or redirect.
+- **Forms** follow Post/Redirect/Get: success → 303 redirect + flash message (no duplicate on refresh); rejection → the same form with the error message and all inputs kept (status 400).
+
+| Folder | Responsibility |
+|---|---|
+| `api/main.py` | Creates the app, registers API routers and the web pages |
+| `api/routes/`, `api/schemas/` | REST endpoints and Pydantic request/response models (OpenAPI) |
+| `web/pages.py`, `web/templates/`, `web/static/` | Page routes, Jinja2 templates, CSS and the locally served Bootstrap |
+| `web/sessions.py` | Server-side browser sessions and API tokens |
+| `services/` | Business logic: workouts, exercises, bodyweight, login, permissions |
+| `models/`, `db/` | SQLAlchemy models, engine, startup migration and seed data |
+| `tests/` | pytest tests (unit, database, integration, web + API security) |
+
+### 3.3 Features in the web app
+
+| Tab | What the user can do | Screenshot |
+|---|---|---|
+| Workouts | Weekly overview: the week's workouts (date, number of sets, exercises, muscle groups), arrows to move between weeks, and a muscle heatmap (green = trained once that week, yellow = twice, red = three times or more) | [desktop](docs/screenshots/weekly-overview.png), [mobile](docs/screenshots/weekly-overview-mobile.png) |
+| Log workout | Date, notes, muscle groups, and rows of exercise + weight + reps. Everything is optional except: at least one muscle group or one exercise. View, edit and delete a workout afterwards | [form](docs/screenshots/log-workout.png) |
+| Exercises | About 55 built-in exercises grouped by muscle group plus own exercises (optional muscle group). Both can be deleted from the own list | – |
+| Bodyweight tracker | Daily weight entries, goal weight, current / goal / remaining, progress bar and history | [page](docs/screenshots/bodyweight.png) |
+| Login / Register | Account creation, sign in, sign out; eye button to show the typed password | – |
+
+**Data model changes since Milestone 1** (see [`models/`](Advanced_Programming-main/models/)):
+
+| Table | Change |
+|---|---|
+| `workout_sets` (new) | One row per set: `workout_session_id`, `exercise_id`, `set_number`, `weight_kg` (optional), `reps` (optional). A row without weight and reps records that the exercise was done. |
+| `exercises` | `user_id` may now be empty (= built-in exercise for everyone); new optional `muscle_group_id` |
+| `hidden_exercises` (new) | Built-in exercises a user removed from their own list |
+| `workout_sessions`, `session_muscles`, `weight_entries`, `weight_goals`, `users` | Unchanged from Advanced Programming |
+
+Muscle groups shown for a workout (and counted in the heatmap) = the ticked muscle groups **plus** the muscle groups of its exercises.
+
+### 3.4 REST API contract
+
+The OpenAPI contract is generated from the implementation and served at `/docs` and `/openapi.json`. Every endpoint except login and health needs `Authorization: Bearer <token>`.
+
+| Method and path | Purpose | Success | Typical errors |
+|---|---|---|---|
+| `POST /api/auth/token` | Exchange username + password (form fields) for an opaque token (8 h) | 200 | 401 |
+| `GET /api/workouts` | All own workouts with exercises and sets, newest first | 200 | 401, 403 |
+| `GET /api/workouts/{id}` | One workout | 200 | 404 (missing or another user's) |
+| `POST /api/workouts` | Create a workout ([request](docs/examples/workout-session-request.json), [response](docs/examples/workout-session-response.json)) | 201 | 400 rule broken, 422 invalid field |
+| `PUT /api/workouts/{id}` | Replace date, notes, muscle groups and all sets | 200 | 400, 404, 422 |
+| `DELETE /api/workouts/{id}` | Delete a workout | 204 | 404 |
+| `GET /api/exercises` | Built-in (not hidden) and own exercises ([example](docs/examples/exercises.json)) | 200 | 401, 403 |
+| `POST /api/exercises` | Add an own exercise (`name`, optional `muscle_group_id`) | 201 | 400 |
+| `DELETE /api/exercises/{id}` | Delete own exercise / hide a built-in one | 200 | 400 (used in a workout), 404 |
+| `GET /api/bodyweight` | Current, start and goal weight, remaining, progress, history | 200 | 401, 403 |
+| `POST /api/bodyweight/entries` | Add an entry (`entry_date`, `weight_kg`); same date replaces it | 201 | 400, 422 |
+| `GET` / `PUT` / `DELETE /api/bodyweight/entries/{id}` | Read, change or delete one entry | 200 / 200 / 204 | 404 |
+| `PUT /api/bodyweight/goal` | Set the goal weight | 200 | 422 |
+| `GET /api/health` | Health check | 200 | – |
+
+**Core entity with full CRUD:** workout sessions (including their sets).
+
+**Business rules (implemented in `services/workout_service.py` and `services/weight_service.py`):**
+
+- A workout date may not be in the future; one workout per user and day.
+- A workout needs at least one muscle group or one exercise. Sets, weight and reps are optional; if given, reps are 1-1000 and weight 0-1000 kg.
+- Only own or built-in (not hidden) exercises can be used. An own exercise that is used in a logged workout cannot be deleted; a built-in one is only hidden.
+- Bodyweight entries: 0-500 kg, not in the future, one per day.
+- Users can only read, change and delete their own data; another user's id answers like a missing one (404).
+
+**Trace of one operation** (Milestone 2 / 3 prompt): *log a workout*
+
+| Step | What happens | Code |
+|---|---|---|
+| User action | Lifter fills in the "Log workout" form (date, exercise rows with weight/reps) and presses *Save workout* | `web/templates/workout_form.html` |
+| Request | Browser sends `POST /workouts` (form fields + hidden CSRF token + session cookie). The API equivalent is `POST /api/workouts` with JSON | `web/pages.py: workout_create`, `api/routes/workouts.py: create_workout` |
+| Checks | Session → user; permission `workouts:log` (admins → 403); CSRF token; form/JSON parsed into entries | `web/pages.py`, `api/dependencies.py` |
+| Business rule + storage | `WorkoutService.log_workout` checks the rules above, then saves one `workout_sessions` row, its `workout_sets` and `session_muscles` rows in SQLite | `services/workout_service.py` |
+| Result | Web: 303 redirect to the workout page with "Workout saved."; on a broken rule the form is shown again with the message and inputs kept. API: 201 with the saved workout | `web/templates/workout_detail.html` |
+
+**What is kept only in memory:** browser sessions and API tokens (`web/sessions.py`). They are lost when the server restarts (users simply log in again). All other data is stored in SQLite and survives restarts.
+
+### 3.5 Security
+
+Login and permissions follow the course's 08A pattern.
+
+| Check | Web pages | REST API |
+|---|---|---|
+| Passwords | Hashed with `pwdlib` (Argon2). Hashes from the Advanced Programming version (PBKDF2) are still accepted | same |
+| Identity | Login form; new random session id in an HttpOnly, SameSite=Lax cookie; session data stays on the server | `POST /api/auth/token` → opaque bearer token |
+| Not signed in | Redirect to `/login` | 401 |
+| Permission (role assigned on the server from the database, `services/permissions.py`) | 403 page for admins on workout and bodyweight pages | 403 |
+| Ownership (another user's id) | 404 | 404 |
+| CSRF | Hidden token in every POST form, compared with the server-side session; mismatch → 403, nothing saved | Not needed (no cookies) |
+| Input validation | Business rules in the services; errors shown in the form (400) | Pydantic (422) and services (400) |
+
+Not done yet: rate limiting of login attempts, persistent session storage, HTTPS (depends on hosting).
+
+## 4. What we checked
+
+**Automated tests:** `python -m pytest` → **55 passed** (6 December 2026). The web and API security cases are in [`tests/test_web_and_api_security.py`](Advanced_Programming-main/tests/test_web_and_api_security.py); older unit, database and integration tests from Advanced Programming still pass.
+
+| Case | Action or input | Expected result | Observed result |
+|---|---|---|---|
+| Success (web) | Log a workout with two exercises and three sets | Redirect to the saved workout, "Workout saved.", shown in the weekly overview | As expected (test `test_log_workout_end_to_end`, manual check in browser on desktop and phone) |
+| Success (API) | `POST /api/workouts` with [this request](docs/examples/workout-session-request.json) | 201, workout with id, sets and `total_volume_kg` | 201, [this response](docs/examples/workout-session-response.json); readable with `GET /api/workouts/{id}` |
+| Rejected rule | Same date again | 400 "You already have a tracked training for this day.", nothing saved | As expected; still one workout stored |
+| Rejected rule | Date in the future | 400 "Workout date cannot be in the future." | As expected |
+| Invalid input (web) | Reps = 0 in the form | Form shown again with error, notes and weights kept | As expected (`test_invalid_workout_keeps_inputs`) |
+| Not signed in | `GET /api/workouts` without token / open `/workouts` | 401 / redirect to login | As expected |
+| Wrong role | Admin opens `/workouts` or calls `/api/workouts` | 403 | As expected |
+| Ownership | User A requests, edits or deletes user B's workout or bodyweight entry | 404, B's data unchanged | As expected (`test_api_ownership`, `test_other_users_workout_is_not_reachable_by_id`) |
+| CSRF | Form post without token | 403, nothing saved | As expected |
+| Upgrade | Start the new version with a database created by the previous version | Old workouts and sets kept, new tables added | As expected (manual check) |
+| Limitation | Restart the server while logged in | User has to log in again | Expected with in-memory sessions; documented above |
+
+## 5. Progress and questions for coaching
+
+- **Changed since Milestone 1:** frontend decided (Jinja2 server-rendered pages instead of NiceGUI); sets/weight/reps stored per workout; login with server-side sessions, CSRF and roles; REST API with bearer tokens; built-in exercise catalog; muscle groups can come from exercises *or* be ticked; sets, weight and reps became optional (feedback from our own testing); bodyweight tracker moved to the web app.
+- **Working now:** the full "log a workout" journey on desktop and phone (log, view, edit, delete, weekly overview with heatmap), exercises, bodyweight tracker; REST API with CRUD on workouts; 55 automated tests.
+- **Outstanding:**
+  - Personal records (PR tracker) and the admin pages exist only in the old NiceGUI interface.
+  - API: no endpoint yet for the muscle-group list and the weekly overview.
+  - "Add set" button that copies the previous row (the form currently has 8 fixed rows).
+  - Sessions and tokens are in memory; no login rate limiting.
+  - Clean-up: duplicate files in the repository root of `Advanced_Programming-main/` (`workouts.py`, `exercises.py`, `dependencies.py`, `test_fastapi_health.py`) and committed `.nicegui/` storage files; remove the old NiceGUI code once nothing depends on it.
+  - Deployment/hosting not decided yet.
+  - Sketches folder and updated ERD.
+- **Questions:**
+  1. Another user's workout returns **404** (so its existence is not revealed). Is that acceptable as the ownership check, or do you expect 403?
+  2. Are in-memory sessions acceptable for the submission, or should sessions be stored in the database?
+  3. Should we keep the rule "one workout per day"?
+- **Next step:** [action, responsible person, how we check it - to be filled in after the coaching]
 
 ### Decisions, open questions and next steps
 
 | Question / decision | Current position | Next step / person |
 |---|---|---|
-| Which application do we build? | **Decided:** extend the Gym Progress Tracker from Advanced Programming instead of a new idea | Confirm with lecturer at design coaching |
-| Repository | Start a **new repository** for this module and reuse code from the old one. Do not copy `.venv/`, `.nicegui/` user storage or `data/gym_tracker.db` (contains account data/password hashes); add them to `.gitignore` | [Name] |
-| Backend technology | Draft: FastAPI (as in class), reusing the existing SQLAlchemy models and service layer | Decide after milestone 2 introduction |
-| Frontend technology | **Undecided:** (a) keep NiceGUI and let it call our API or services, (b) server-rendered templates (Jinja2) with FastAPI, (c) separate JavaScript frontend | Decide after the integration classes; must work well on mobile |
-| How to store sets, weight and reps | Proposed new `Set` entity linked to session and exercise | Draw updated ERD - [Name] |
-| Muscle groups per session | Proposed: derive from exercises instead of manual selection | Discuss in coaching |
-| Two sessions per day | Undecided (currently forbidden) | Ask users in our circle / coaching |
-| PR tracking | Keep manual PR page for now; automatic detection from sets is a later feature | Revisit after milestone 2 |
-| Database | SQLite stays for local reproducibility | Revisit only if we deploy publicly |
+| Which application do we build? | **Decided:** extend the Gym Progress Tracker from Advanced Programming | – |
+| Backend technology | **Decided:** FastAPI, reusing the SQLAlchemy models and service layer | – |
+| Frontend technology | **Decided (Dec 2026):** FastAPI + Jinja2 + Bootstrap, server-rendered; NiceGUI is no longer developed | Remove old NiceGUI code - [Name] |
+| How to store sets, weight and reps | **Implemented:** `workout_sets` table; weight and reps optional | Update ERD - [Name] |
+| Muscle groups per session | **Implemented:** ticked muscle groups plus muscle groups of the exercises | – |
+| Default exercises | **Implemented:** global built-in catalog, hideable per user | – |
+| Two sessions per day | Still forbidden | Ask in coaching |
+| PR tracking | Manual PR page only in NiceGUI; automatic detection from sets later | [Name] |
+| Database | SQLite for local reproducibility | Revisit when choosing hosting |
+| Login | **Implemented:** server-side session (web) and bearer token (API) | Persistent sessions? (coaching question) |
 
 ### Milestone progress
 
-| Milestone | Available evidence | Status / next step |
+| Milestone | Available evidence | Status |
 |---|---|---|
-| 1 - Design draft | This README (analysis, workflow, operations), sample JSON in `docs/examples/`, existing screenshots from Advanced Programming; sketches in `docs/sketches/` | Sketches to be added before coaching; record coaching feedback here |
-| 2 - Contract and available implementation | OpenAPI contract and implemented/tested progress | [Update later] |
-| Integration - later | Revised feature scope, frontend decision, architecture and a connected workflow | [Update after classroom examples; details in Moodle] |
+| 1 - Design draft | Sections 1-2, sample JSON in `docs/examples/*-milestone1.json` | Done |
+| 2 - Contract and backend | Section 3.4, OpenAPI at `/docs`, tests | Done |
+| 3 - Integration | Sections 3.1-3.3, 4; screenshots in `docs/screenshots/` | Connected workflow working |
+| Submission readiness | This README, security checks, outstanding list | In progress (coaching 7 Dec) |
 
-Contributions and decisions are described in this README; commit counts do not measure individual effort.
+### Individual contributions
 
-## 4. References and acknowledgements
+The assessment asks for documented individual contributions. Commit counts do not measure individual effort.
+
+| Member | Main contributions | Can explain |
+|---|---|---|
+| David Streit | [to be filled in] | [parts of the code] |
+| Benno Busche | [to be filled in] | [parts of the code] |
+| Tim Freyvogel | [to be filled in] | [parts of the code] |
+| Georg von dem Bussche | [to be filled in] | [parts of the code] |
+
+## 6. References and acknowledgements
 
 - **Previous project:** [Gym Progress Tracker (Advanced Programming, FS26)](https://github.com/georgvondembussche/Advanced_Programming) - our own earlier work; data model, services, validation rules, heatmap and screenshots are reused and adapted here.
-- **Libraries (current version):** NiceGUI, SQLAlchemy, pytest. Planned: FastAPI (classroom path).
+- **Libraries:** FastAPI, Uvicorn, Jinja2, Bootstrap 5.3 (served locally from `web/static/vendor/`, MIT licence), SQLAlchemy, pwdlib (Argon2), python-multipart, pytest, httpx. Old interface: NiceGUI.
+- **Course pattern:** login, session, CSRF and permission handling follow the Station Bar security walkthrough (slides 08A).
 - **Inspiration:** Strong, Hevy, wger (see section 2).
 - **Course material:** Web-based Applications HS26 lecture slides and README template.
 - **AI assistance:** Claude was used to draft this README and the sample JSON from our existing repository and the course template; the content was reviewed and adapted by the team.
