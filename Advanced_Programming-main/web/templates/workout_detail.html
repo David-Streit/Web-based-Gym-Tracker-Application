@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Workout {{ workout.workout_date }} · Gym Tracker{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+  <div>
+    <h1 class="h3 mb-0">Workout on {{ workout.workout_date.strftime("%a, %d.%m.%Y") }}</h1>
+    <div class="text-muted">{{ workout.set_count }} sets · {{ "%g"|format(workout.total_volume_kg) }} kg total volume</div>
+  </div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-primary" href="/workouts/{{ workout.id }}/edit">Edit</a>
+    <form method="post" action="/workouts/{{ workout.id }}/delete" onsubmit="return confirm('Delete this workout?');">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-outline-danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+
+{% if workout.notes %}<p>{{ workout.notes }}</p>{% endif %}
+{% if workout.muscle_names %}
+<p>{% for m in workout.muscle_names %}<span class="badge text-bg-light border me-1">{{ m }}</span>{% endfor %}</p>
+{% endif %}
+
+<div class="row g-3">
+  {% for e in workout.entries %}
+  <div class="col-12 col-md-6 col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">{{ e.exercise_name }}</div>
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Set</th><th>Weight</th><th>Reps</th></tr></thead>
+        <tbody>
+        {% for s in e.sets %}
+          <tr><td>{{ s.set_number }}</td><td>{{ "%g"|format(s.weight_kg) }} kg</td><td>{{ s.reps }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<a class="btn btn-link mt-3 px-0" href="/workouts">← All workouts</a>
+{% endblock %}

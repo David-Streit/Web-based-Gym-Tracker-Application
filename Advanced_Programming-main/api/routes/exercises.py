@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from services.errors import NotFoundError
 from services.workout_service import WorkoutService
 
 from api.dependencies import current_user_id
@@ -67,8 +68,13 @@ def delete_exercise(
             "message": "Exercise deleted successfully",
         }
 
-    except ValueError:
+    except NotFoundError:
         raise HTTPException(
             status_code=404,
             detail="Exercise not found",
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
         )

@@ -40,6 +40,7 @@ def init_db() -> None:
     from models.exercise import Exercise  # noqa: F401
     from models.personal_record import PersonalRecord  # noqa: F401
     from models.weight_entry import WeightEntry, WeightGoal  # noqa: F401
+    from models.workout_set import WorkoutSet  # noqa: F401
 
     Base.metadata.create_all(engine)
 

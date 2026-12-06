@@ -1,0 +1,438 @@
+"""Server-rendered pages (FastAPI + Jinja2 + Bootstrap).
+
+Request flow for every protected page (08A pattern):
+    session cookie -> server-side session -> account -> permission check
+    -> CSRF check (POST) -> existing service (same one the REST API uses).
+
+Forms follow Post/Redirect/Get: success -> 303 redirect + flash message,
+rejection -> the same form again with an error and the user's inputs kept.
+"""
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from services.auth_service import AuthService
+from services.errors import NotFoundError, ValidationError
+from services.permissions import LOG_WORKOUTS, Principal, principal_for
+from services.workout_service import WorkoutService
+from web.sessions import (
+    COOKIE_SECURE,
+    SESSION_COOKIE,
+    SESSION_TTL_SECONDS,
+    Session,
+    browser_sessions,
+)
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+router = APIRouter(include_in_schema=False)
+
+auth_service = AuthService()
+workout_service = WorkoutService()
+
+SET_ROWS = 8  # empty set rows shown on the "log workout" form
+
+
+# --------------------------------------------------------------------------
+# Session, login and permission helpers
+# --------------------------------------------------------------------------
+class LoginRequired(Exception):
+    """Raised by browser_user(); turned into a redirect to /login."""
+
+
+@dataclass
+class BrowserContext:
+    user: Principal
+    session: Session
+
+
+def _current_session(request: Request) -> Session | None:
+    return browser_sessions.get(request.cookies.get(SESSION_COOKIE))
+
+
+def _set_session_cookie(response, session: Session) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        session.id,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,  # not readable from JavaScript
+        samesite="lax",
+        secure=COOKIE_SECURE,
+        path="/",
+    )
+
+
+def browser_user(request: Request) -> BrowserContext:
+    """Missing/expired session -> /login. Otherwise the signed-in account."""
+    session = _current_session(request)
+    user = principal_for(session.user_id) if session else None
+    if session is None or user is None:
+        raise LoginRequired()
+    return BrowserContext(user=user, session=session)
+
+
+def can_log_workouts(ctx: Annotated[BrowserContext, Depends(browser_user)]) -> BrowserContext:
+    """Permission check BEFORE any workout service is called."""
+    if LOG_WORKOUTS not in ctx.user.permissions:
+        raise HTTPException(status_code=403, detail="Your account is not allowed to log workouts.")
+    return ctx
+
+
+SignedIn = Annotated[BrowserContext, Depends(browser_user)]
+Lifter = Annotated[BrowserContext, Depends(can_log_workouts)]
+
+
+def check_csrf(session: Session, token: str | None) -> None:
+    """The hidden form token must match the token stored in the server-side session."""
+    if not token or not secrets.compare_digest(str(token), session.csrf):
+        raise HTTPException(status_code=403, detail="The form has expired. Reload the page and try again.")
+
+
+def render(
+    request: Request,
+    template: str,
+    context: dict[str, Any] | None = None,
+    *,
+    session: Session,
+    user: Principal | None = None,
+    status_code: int = 200,
+):
+    flashes = list(session.flashes)
+    session.flashes.clear()
+    response = templates.TemplateResponse(
+        request,
+        template,
+        {"user": user, "csrf": session.csrf, "flashes": flashes, **(context or {})},
+        status_code=status_code,
+    )
+    if request.cookies.get(SESSION_COOKIE) != session.id:
+        _set_session_cookie(response, session)
+    return response
+
+
+def redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)  # 303: the browser follows with GET (PRG)
+
+
+# --------------------------------------------------------------------------
+# Home, login, register, logout
+# --------------------------------------------------------------------------
+@router.get("/")
+def home(request: Request):
+    session = _current_session(request)
+    user = principal_for(session.user_id) if session else None
+    if session is None or user is None:
+        return redirect("/login")
+    if LOG_WORKOUTS in user.permissions:
+        return redirect("/workouts")
+    return render(request, "home.html", session=session, user=user)
+
+
+@router.get("/login")
+def login_form(request: Request):
+    session = _current_session(request)
+    if session and session.user_id is not None:
+        return redirect("/")
+    session = session or browser_sessions.create()
+    return render(request, "login.html", {"username": "", "error": None}, session=session)
+
+
+def _start_user_session(old: Session | None, user_id: int, message: str) -> RedirectResponse:
+    # New session id after login (prevents session fixation).
+    if old:
+        browser_sessions.delete(old.id)
+    new = browser_sessions.create(user_id=user_id)
+    new.flashes.append(("success", message))
+    response = redirect("/")
+    _set_session_cookie(response, new)
+    return response
+
+
+@router.post("/login")
+def login_submit(
+    request: Request,
+    username: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    csrf: Annotated[str, Form()] = "",
+):
+    session = _current_session(request)
+    if session is None or not secrets.compare_digest(csrf, session.csrf):
+        session = session or browser_sessions.create()
+        return render(request, "login.html",
+                      {"username": username, "error": "The form has expired. Please try again."},
+                      session=session, status_code=400)
+    try:
+        user_id = auth_service.login(username, password)
+    except ValueError as error:
+        return render(request, "login.html", {"username": username, "error": str(error)},
+                      session=session, status_code=400)
+    return _start_user_session(session, user_id, f"Welcome back, {username.strip()}!")
+
+
+@router.get("/register")
+def register_form(request: Request):
+    session = _current_session(request)
+    if session and session.user_id is not None:
+        return redirect("/")
+    session = session or browser_sessions.create()
+    return render(request, "register.html", {"username": "", "error": None}, session=session)
+
+
+@router.post("/register")
+def register_submit(
+    request: Request,
+    username: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    password_repeat: Annotated[str, Form()] = "",
+    csrf: Annotated[str, Form()] = "",
+):
+    session = _current_session(request)
+    if session is None or not secrets.compare_digest(csrf, session.csrf):
+        session = session or browser_sessions.create()
+        return render(request, "register.html",
+                      {"username": username, "error": "The form has expired. Please try again."},
+                      session=session, status_code=400)
+    try:
+        if password != password_repeat:
+            raise ValueError("The passwords do not match.")
+        user_id = auth_service.register(username, password)
+    except ValueError as error:
+        return render(request, "register.html", {"username": username, "error": str(error)},
+                      session=session, status_code=400)
+    return _start_user_session(session, user_id, "Account created. Add your first exercise, then log a workout.")
+
+
+@router.post("/logout")
+def logout(request: Request, ctx: SignedIn, csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    browser_sessions.delete(ctx.session.id)
+    response = redirect("/login")
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+# --------------------------------------------------------------------------
+# Workouts
+# --------------------------------------------------------------------------
+def _blank_rows(count: int) -> list[dict[str, str]]:
+    return [{"exercise_id": "", "weight_kg": "", "reps": ""} for _ in range(count)]
+
+
+def _form_context(user_id: int, values: dict[str, Any], error: str | None, workout_id: int | None = None):
+    return {
+        "values": values,
+        "error": error,
+        "workout_id": workout_id,
+        "exercises": workout_service.list_exercises(user_id),
+        "muscles": workout_service.list_muscles(),
+        "today": date.today().isoformat(),
+    }
+
+
+def _read_workout_form(form) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
+    """Turn the submitted form into (values to show again, service input, error)."""
+    rows = [
+        {"exercise_id": e, "weight_kg": w, "reps": r}
+        for e, w, r in zip(form.getlist("exercise_id"), form.getlist("weight_kg"), form.getlist("reps"))
+    ]
+    values = {
+        "workout_date": form.get("workout_date", ""),
+        "notes": form.get("notes", ""),
+        "muscle_ids": [str(m) for m in form.getlist("muscle_ids")],
+        "rows": rows,
+    }
+    try:
+        workout_date = date.fromisoformat(values["workout_date"])
+    except ValueError:
+        return values, None, "Enter a valid date."
+    try:
+        muscle_ids = [int(m) for m in values["muscle_ids"]]
+    except ValueError:
+        return values, None, "Unknown muscle group."
+
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for number, row in enumerate(rows, start=1):
+        exercise, weight, reps = (row["exercise_id"].strip(), row["weight_kg"].strip(), row["reps"].strip())
+        if not (exercise or weight or reps):
+            continue  # empty row
+        if not exercise:
+            return values, None, f"Row {number}: choose an exercise."
+        try:
+            exercise_id = int(exercise)
+            reps_value = int(reps)
+            weight_value = float(weight.replace(",", ".")) if weight else 0.0  # empty = bodyweight
+        except ValueError:
+            return values, None, f"Row {number}: enter the weight in kg and the reps as a whole number."
+        grouped.setdefault(exercise_id, []).append({"weight_kg": weight_value, "reps": reps_value})
+
+    data = {
+        "workout_date": workout_date,
+        "notes": values["notes"],
+        "muscle_ids": muscle_ids,
+        "entries": [{"exercise_id": k, "sets": v} for k, v in grouped.items()],
+    }
+    return values, data, None
+
+
+@router.get("/workouts")
+def workouts_list(request: Request, ctx: Lifter):
+    workouts = workout_service.list_workouts(ctx.user.id)
+    return render(request, "workouts_list.html", {"workouts": workouts}, session=ctx.session, user=ctx.user)
+
+
+@router.get("/workouts/new")
+def workout_new(request: Request, ctx: Lifter):
+    values = {"workout_date": date.today().isoformat(), "notes": "", "muscle_ids": [], "rows": _blank_rows(SET_ROWS)}
+    return render(request, "workout_form.html", _form_context(ctx.user.id, values, None),
+                  session=ctx.session, user=ctx.user)
+
+
+@router.post("/workouts")
+async def workout_create(request: Request, ctx: Lifter):
+    form = await request.form()
+    check_csrf(ctx.session, form.get("csrf"))
+    values, data, error = _read_workout_form(form)
+    if data is not None:
+        try:
+            workout_id = workout_service.log_workout(ctx.user.id, **data)
+        except ValueError as exc:
+            error = str(exc)
+    if error:
+        return render(request, "workout_form.html", _form_context(ctx.user.id, values, error),
+                      session=ctx.session, user=ctx.user, status_code=400)
+    ctx.session.flashes.append(("success", "Workout saved."))
+    return redirect(f"/workouts/{workout_id}")
+
+
+def _get_own_workout(workout_id: int, user_id: int) -> dict[str, Any]:
+    try:
+        return workout_service.get_workout(workout_id, user_id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+
+
+@router.get("/workouts/{workout_id}")
+def workout_detail(request: Request, workout_id: int, ctx: Lifter):
+    workout = _get_own_workout(workout_id, ctx.user.id)
+    return render(request, "workout_detail.html", {"workout": workout}, session=ctx.session, user=ctx.user)
+
+
+@router.get("/workouts/{workout_id}/edit")
+def workout_edit(request: Request, workout_id: int, ctx: Lifter):
+    workout = _get_own_workout(workout_id, ctx.user.id)
+    rows = [
+        {"exercise_id": str(e["exercise_id"]), "weight_kg": f"{s['weight_kg']:g}", "reps": str(s["reps"])}
+        for e in workout["entries"] for s in e["sets"]
+    ]
+    rows += _blank_rows(max(SET_ROWS - len(rows), 2))
+    values = {
+        "workout_date": workout["workout_date"].isoformat(),
+        "notes": workout["notes"] or "",
+        "muscle_ids": [str(m) for m in workout["muscle_ids"]],
+        "rows": rows,
+    }
+    return render(request, "workout_form.html", _form_context(ctx.user.id, values, None, workout_id),
+                  session=ctx.session, user=ctx.user)
+
+
+@router.post("/workouts/{workout_id}/edit")
+async def workout_update(request: Request, workout_id: int, ctx: Lifter):
+    form = await request.form()
+    check_csrf(ctx.session, form.get("csrf"))
+    _get_own_workout(workout_id, ctx.user.id)  # 404 before anything else
+    values, data, error = _read_workout_form(form)
+    if data is not None:
+        try:
+            workout_service.replace_workout(workout_id, ctx.user.id, **data)
+        except NotFoundError:
+            raise HTTPException(status_code=404, detail="Workout not found.")
+        except ValueError as exc:
+            error = str(exc)
+    if error:
+        return render(request, "workout_form.html", _form_context(ctx.user.id, values, error, workout_id),
+                      session=ctx.session, user=ctx.user, status_code=400)
+    ctx.session.flashes.append(("success", "Workout updated."))
+    return redirect(f"/workouts/{workout_id}")
+
+
+@router.post("/workouts/{workout_id}/delete")
+def workout_delete(workout_id: int, ctx: Lifter, csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        workout_service.delete_workout(workout_id, ctx.user.id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+    ctx.session.flashes.append(("success", "Workout deleted."))
+    return redirect("/workouts")
+
+
+# --------------------------------------------------------------------------
+# Exercises (needed before sets can be logged)
+# --------------------------------------------------------------------------
+def _exercises_page(request: Request, ctx: BrowserContext, name: str = "", error: str | None = None, status_code=200):
+    return render(request, "exercises.html",
+                  {"exercises": workout_service.list_exercises(ctx.user.id), "name": name, "error": error},
+                  session=ctx.session, user=ctx.user, status_code=status_code)
+
+
+@router.get("/exercises")
+def exercises_list(request: Request, ctx: Lifter):
+    return _exercises_page(request, ctx)
+
+
+@router.post("/exercises")
+def exercise_create(request: Request, ctx: Lifter,
+                    name: Annotated[str, Form()] = "", csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        workout_service.create_exercise(ctx.user.id, name)
+    except ValueError as error:
+        return _exercises_page(request, ctx, name, str(error), status_code=400)
+    ctx.session.flashes.append(("success", f"Exercise '{name.strip()}' added."))
+    return redirect("/exercises")
+
+
+@router.post("/exercises/{exercise_id}/delete")
+def exercise_delete(request: Request, exercise_id: int, ctx: Lifter, csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        workout_service.delete_exercise(exercise_id, ctx.user.id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Exercise not found.")
+    except ValidationError as error:
+        return _exercises_page(request, ctx, error=str(error), status_code=400)
+    ctx.session.flashes.append(("success", "Exercise deleted."))
+    return redirect("/exercises")
+
+
+# --------------------------------------------------------------------------
+# Wiring
+# --------------------------------------------------------------------------
+def install_pages(app: FastAPI) -> None:
+    # Bootstrap 5.3.3 is served locally, so the app also works offline.
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    app.include_router(router)
+
+    @app.exception_handler(LoginRequired)
+    async def _login_required(request: Request, exc: LoginRequired):
+        return redirect("/login")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        # The REST API keeps FastAPI's JSON errors; browser pages get an HTML page.
+        if request.url.path.startswith("/api") or request.url.path in ("/docs", "/openapi.json", "/redoc"):
+            return await http_exception_handler(request, exc)
+        session = _current_session(request) or browser_sessions.create()
+        user = principal_for(session.user_id)
+        return render(request, "error.html", {"status": exc.status_code, "detail": exc.detail},
+                      session=session, user=user, status_code=exc.status_code)

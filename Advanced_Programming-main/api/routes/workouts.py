@@ -1,128 +1,61 @@
+"""Workouts REST API. Uses the same WorkoutService methods as the web pages."""
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from services.workout_service import WorkoutService
 from api.dependencies import current_user_id
-from api.schemas.workouts import WorkoutCreate, WorkoutUpdate
+from api.schemas.workouts import WorkoutOut, WorkoutWrite
+from services.errors import NotFoundError
+from services.workout_service import WorkoutService
 
-
-router = APIRouter(
-    prefix="/api/workouts",
-    tags=["Workouts"],
-)
-
+router = APIRouter(prefix="/api/workouts", tags=["Workouts"])
 workout_service = WorkoutService()
+UserId = Annotated[int, Depends(current_user_id)]
 
 
-# GET all workouts belonging to the user
-@router.get("")
-def get_workouts(
-    user_id: int = Depends(current_user_id),
-):
-    return workout_service.list_sessions(
-        user_id=user_id,
-    )
+def _to_http(error: ValueError) -> HTTPException:
+    if isinstance(error, NotFoundError):
+        return HTTPException(status_code=404, detail="Workout not found")
+    return HTTPException(status_code=400, detail=str(error))
 
 
-# GET a specific workout
-@router.get("/{workout_id}")
-def get_workout(
-    workout_id: int,
-    user_id: int = Depends(current_user_id),
-):
+@router.get("", response_model=list[WorkoutOut])
+def list_workouts(user_id: UserId):
+    """All workouts of the signed-in user, newest first."""
+    return workout_service.list_workouts(user_id)
+
+
+@router.get("/{workout_id}", response_model=WorkoutOut, responses={404: {"description": "Not found or not yours"}})
+def get_workout(workout_id: int, user_id: UserId):
     try:
-        return workout_service.get_session_by_id(
-            session_id=workout_id,
-            user_id=user_id,
-        )
-
-    except ValueError:
-        raise HTTPException(
-            status_code=404,
-            detail="Workout not found",
-        )
-
-
-# CREATE a new workout
-@router.post(
-    "",
-    status_code=status.HTTP_201_CREATED,
-)
-def create_workout(
-    workout: WorkoutCreate,
-    user_id: int = Depends(current_user_id),
-):
-    try:
-        workout_id = workout_service.create_session(
-            user_id=user_id,
-            workout_date=workout.workout_date,
-            notes=workout.notes,
-            muscle_ids=workout.muscle_ids,
-        )
-
-        return {
-            "message": "Workout created successfully",
-            "id": workout_id,
-        }
-
+        return workout_service.get_workout(workout_id, user_id)
     except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        )
+        raise _to_http(error)
 
 
-# UPDATE an existing workout
-@router.put("/{workout_id}")
-def update_workout(
-    workout_id: int,
-    workout: WorkoutUpdate,
-    user_id: int = Depends(current_user_id),
-):
+@router.post("", response_model=WorkoutOut, status_code=status.HTTP_201_CREATED)
+def create_workout(workout: WorkoutWrite, user_id: UserId):
     try:
-        workout_service.update_session(
-            session_id=workout_id,
-            user_id=user_id,
-            workout_date=workout.workout_date,
-            notes=workout.notes,
-            muscle_ids=workout.muscle_ids,
-        )
-
-        return {
-            "message": "Workout updated successfully",
-            "id": workout_id,
-        }
-
+        workout_id = workout_service.log_workout(user_id, **workout.model_dump())
+        return workout_service.get_workout(workout_id, user_id)
     except ValueError as error:
-        message = str(error)
-
-        raise HTTPException(
-            status_code=(
-                404 if "not found" in message.lower()
-                else 400
-            ),
-            detail=message,
-        )
+        raise _to_http(error)
 
 
-# DELETE a workout
-@router.delete("/{workout_id}")
-def delete_workout(
-    workout_id: int,
-    user_id: int = Depends(current_user_id),
-):
+@router.put("/{workout_id}", response_model=WorkoutOut)
+def replace_workout(workout_id: int, workout: WorkoutWrite, user_id: UserId):
+    """Replace date, notes, muscle groups and all sets of a workout."""
     try:
-        workout_service.delete_session(
-            session_id=workout_id,
-            user_id=user_id,
-        )
+        workout_service.replace_workout(workout_id, user_id, **workout.model_dump())
+        return workout_service.get_workout(workout_id, user_id)
+    except ValueError as error:
+        raise _to_http(error)
 
-        return {
-            "message": "Workout deleted successfully",
-        }
 
-    except ValueError:
-        raise HTTPException(
-            status_code=404,
-            detail="Workout not found",
-        )
+@router.delete("/{workout_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workout(workout_id: int, user_id: UserId):
+    try:
+        workout_service.delete_workout(workout_id, user_id)
+    except ValueError as error:
+        raise _to_http(error)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
