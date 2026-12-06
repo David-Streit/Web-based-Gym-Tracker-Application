@@ -6,6 +6,7 @@ from models.personal_record import PersonalRecord
 from models.weight_entry import WeightEntry
 from models.workout_session import WorkoutSession
 from models.exercise import Exercise
+from models.workout_set import WorkoutSet  # noqa: F401  (registers the table)
 
 class User(Base):
     __tablename__ = "users"

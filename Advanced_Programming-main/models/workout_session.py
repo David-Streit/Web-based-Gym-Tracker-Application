@@ -20,3 +20,10 @@ class WorkoutSession(Base):
         back_populates="session",
         cascade="all, delete-orphan",
     )
+
+    sets = relationship(
+        "WorkoutSet",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="WorkoutSet.id",
+    )
