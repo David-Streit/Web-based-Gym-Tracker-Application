@@ -1,0 +1,23 @@
+[
+  {
+    "id": 1,
+    "name": "Barbell Bench Press",
+    "muscle_group_id": 2,
+    "muscle_name": "Chest",
+    "is_default": true
+  },
+  {
+    "id": 11,
+    "name": "Pull-up",
+    "muscle_group_id": 3,
+    "muscle_name": "Back",
+    "is_default": true
+  },
+  {
+    "id": 57,
+    "name": "Cable Lateral Raise",
+    "muscle_group_id": 4,
+    "muscle_name": "Shoulders",
+    "is_default": false
+  }
+]

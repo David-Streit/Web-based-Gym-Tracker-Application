@@ -1,0 +1,48 @@
+{
+  "id": 1,
+  "workout_date": "2026-12-01",
+  "notes": "Push day, last bench set to failure",
+  "muscle_ids": [],
+  "muscle_names": [],
+  "trained_muscles": [
+    "Chest",
+    "Back",
+    "Shoulders"
+  ],
+  "entries": [
+    {
+      "exercise_id": 1,
+      "exercise_name": "Barbell Bench Press",
+      "sets": [
+        {
+          "set_number": 1,
+          "weight_kg": 70.0,
+          "reps": 8
+        },
+        {
+          "set_number": 2,
+          "weight_kg": 75.0,
+          "reps": 6
+        }
+      ]
+    },
+    {
+      "exercise_id": 19,
+      "exercise_name": "Overhead Press",
+      "sets": [
+        {
+          "set_number": 1,
+          "weight_kg": 40.0,
+          "reps": 10
+        }
+      ]
+    },
+    {
+      "exercise_id": 11,
+      "exercise_name": "Pull-up",
+      "sets": []
+    }
+  ],
+  "set_count": 3,
+  "total_volume_kg": 1410.0
+}

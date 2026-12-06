@@ -1,0 +1,33 @@
+{
+  "workout_date": "2026-12-01",
+  "notes": "Push day, last bench set to failure",
+  "muscle_ids": [],
+  "entries": [
+    {
+      "exercise_id": 1,
+      "sets": [
+        {
+          "weight_kg": 70.0,
+          "reps": 8
+        },
+        {
+          "weight_kg": 75.0,
+          "reps": 6
+        }
+      ]
+    },
+    {
+      "exercise_id": 19,
+      "sets": [
+        {
+          "weight_kg": 40.0,
+          "reps": 10
+        }
+      ]
+    },
+    {
+      "exercise_id": 11,
+      "sets": []
+    }
+  ]
+}
