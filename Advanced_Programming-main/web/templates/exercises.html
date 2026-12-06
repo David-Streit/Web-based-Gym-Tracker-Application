@@ -3,19 +3,34 @@
 {% block content %}
 <h1 class="h3 mb-3">My exercises</h1>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-<form method="post" action="/exercises" class="card card-body shadow-sm mb-3">
+<form method="post" action="/exercises" class="card card-body mb-4">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label for="name" class="form-label">New exercise</label>
-  <div class="input-group">
-    <input id="name" name="name" class="form-control" maxlength="100" placeholder="e.g. Bench press" value="{{ name }}" required>
-    <button class="btn btn-primary" type="submit">Add</button>
+  <h2 class="h6">Add your own exercise</h2>
+  <div class="row g-2">
+    <div class="col-12 col-md-6">
+      <label for="name" class="visually-hidden">Name</label>
+      <input id="name" name="name" class="form-control" maxlength="100" placeholder="e.g. Cable Lateral Raise" value="{{ name }}" required>
+    </div>
+    <div class="col-8 col-md-4">
+      <label for="muscle_group_id" class="visually-hidden">Muscle group</label>
+      <select id="muscle_group_id" name="muscle_group_id" class="form-select">
+        <option value="">Muscle group (optional)</option>
+        {% for m in muscles %}
+        <option value="{{ m.id }}" {% if muscle_group_id == m.id|string %}selected{% endif %}>{{ m.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-4 col-md-2 d-grid"><button class="btn btn-primary" type="submit">Add</button></div>
   </div>
 </form>
-{% if exercises %}
-<ul class="list-group shadow-sm">
-  {% for ex in exercises %}
-  <li class="list-group-item d-flex justify-content-between align-items-center">
-    {{ ex.name }}
+
+<p class="small text-body-secondary">Common exercises are already included. Delete the ones you don't need; this only removes them from your own list.</p>
+{% for group, items in exercise_groups %}
+<h2 class="h6 mt-3 text-success">{{ group }}</h2>
+<ul class="list-group">
+  {% for ex in items %}
+  <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+    <span>{{ ex.name }}{% if not ex.is_default %} <span class="badge gt-badge ms-1">custom</span>{% endif %}</span>
     <form method="post" action="/exercises/{{ ex.id }}/delete">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Delete {{ ex.name }}">Delete</button>
@@ -23,8 +38,7 @@
   </li>
   {% endfor %}
 </ul>
-<a class="btn btn-primary mt-3" href="/workouts/new">Log a workout</a>
 {% else %}
-<p class="text-muted">No exercises yet.</p>
-{% endif %}
+<p class="text-body-secondary">No exercises left. Add your own above.</p>
+{% endfor %}
 {% endblock %}

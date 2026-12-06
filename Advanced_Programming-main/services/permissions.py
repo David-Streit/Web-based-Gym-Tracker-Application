@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from services.auth_service import AuthService
 
 LOG_WORKOUTS = "workouts:log"
+TRACK_BODYWEIGHT = "bodyweight:track"
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    "user": frozenset({LOG_WORKOUTS}),
-    # Admins do not track workouts themselves (rule from the Advanced Programming version).
+    "user": frozenset({LOG_WORKOUTS, TRACK_BODYWEIGHT}),
+    # Admins do not track workouts or bodyweight themselves (rule from the Advanced Programming version).
     "admin": frozenset(),
 }
 

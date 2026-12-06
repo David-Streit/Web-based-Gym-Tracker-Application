@@ -20,9 +20,8 @@ workout_service = WorkoutService()
 def get_exercises(
     user_id: int = Depends(current_user_id),
 ):
-    return workout_service.list_exercises(
-        user_id=user_id,
-    )
+    """Built-in exercises (unless hidden) and the user's own exercises."""
+    return workout_service.list_available_exercises(user_id)
 
 
 # CREATE an exercise
@@ -38,6 +37,7 @@ def create_exercise(
         exercise_id = workout_service.create_exercise(
             user_id=user_id,
             name=exercise.name,
+            muscle_group_id=exercise.muscle_group_id,
         )
 
         return {

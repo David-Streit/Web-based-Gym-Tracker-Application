@@ -1,0 +1,52 @@
+/* Dark theme with green accents (on top of Bootstrap's data-bs-theme="dark") */
+:root, [data-bs-theme="dark"] {
+  --gt-green: #22c55e;
+  --gt-green-dark: #16a34a;
+  --bs-body-bg: #0f1115;
+  --bs-body-color: #e5e7eb;
+  --bs-secondary-bg: #161a21;
+  --bs-tertiary-bg: #1b2029;
+  --bs-border-color: #2a2f38;
+  --bs-primary: #22c55e;
+  --bs-primary-rgb: 34, 197, 94;
+  --bs-link-color: #4ade80;
+  --bs-link-color-rgb: 74, 222, 128;
+  --bs-link-hover-color: #86efac;
+  --bs-link-hover-color-rgb: 134, 239, 172;
+  --bs-focus-ring-color: rgba(34, 197, 94, .35);
+}
+body { background: var(--bs-body-bg); }
+.navbar.gt-navbar { background: #0a0c10; border-bottom: 1px solid #1f242c; }
+.navbar .navbar-brand { color: var(--gt-green) !important; font-weight: 700; }
+.navbar .nav-link.active { color: var(--gt-green) !important; }
+.card, .list-group-item { background-color: var(--bs-secondary-bg); border-color: var(--bs-border-color); }
+.btn-primary {
+  --bs-btn-bg: var(--gt-green); --bs-btn-border-color: var(--gt-green); --bs-btn-color: #04130a;
+  --bs-btn-hover-bg: #4ade80; --bs-btn-hover-border-color: #4ade80; --bs-btn-hover-color: #04130a;
+  --bs-btn-active-bg: var(--gt-green-dark); --bs-btn-active-border-color: var(--gt-green-dark);
+  --bs-btn-active-color: #04130a; --bs-btn-disabled-bg: #14532d; --bs-btn-disabled-border-color: #14532d;
+  font-weight: 600;
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--gt-green); --bs-btn-border-color: var(--gt-green);
+  --bs-btn-hover-bg: var(--gt-green); --bs-btn-hover-border-color: var(--gt-green); --bs-btn-hover-color: #04130a;
+  --bs-btn-active-bg: var(--gt-green-dark); --bs-btn-active-border-color: var(--gt-green-dark);
+}
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--gt-green); box-shadow: 0 0 0 .2rem rgba(34, 197, 94, .25);
+}
+.form-check-input:checked { background-color: var(--gt-green); border-color: var(--gt-green); }
+.badge.gt-badge { background: rgba(34, 197, 94, .15); color: #86efac; border: 1px solid rgba(34, 197, 94, .35); }
+.badge.gt-muscle { background: #1f242c; color: #d1d5db; border: 1px solid #2a2f38; }
+.alert-success { --bs-alert-bg: rgba(34,197,94,.12); --bs-alert-border-color: rgba(34,197,94,.4); --bs-alert-color: #86efac; }
+
+/* Heatmap: 0 = not trained, 1 = once (green), 2 = twice (yellow), 3 = 3+ (red) */
+.heat-0 { fill: #2a2f38; }  .heat-1 { fill: #22c55e; }  .heat-2 { fill: #facc15; }  .heat-3 { fill: #ef4444; }
+.legend-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; }
+.legend-dot.heat-0 { background: #2a2f38; } .legend-dot.heat-1 { background: #22c55e; }
+.legend-dot.heat-2 { background: #facc15; } .legend-dot.heat-3 { background: #ef4444; }
+.heatmap svg .muscle { stroke: #0f1115; stroke-width: 2.5; }
+.heatmap svg { max-width: 420px; width: 100%; height: auto; }
+
+.password-toggle svg { width: 1.1rem; height: 1.1rem; }
+.metric { font-size: clamp(1rem, 4.2vw, 1.5rem); white-space: nowrap; }

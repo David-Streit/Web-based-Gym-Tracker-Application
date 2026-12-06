@@ -6,7 +6,7 @@
   <p class="lead">
     {% if status == 403 %}You are not allowed to do this.{% elif status == 404 %}This page or entry does not exist.{% else %}Something went wrong.{% endif %}
   </p>
-  {% if detail and detail is string %}<p class="text-muted">{{ detail }}</p>{% endif %}
+  {% if detail and detail is string %}<p class="text-body-secondary">{{ detail }}</p>{% endif %}
   <a class="btn btn-primary" href="/">Back to start</a>
 </div>
 {% endblock %}

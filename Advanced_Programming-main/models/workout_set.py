@@ -5,7 +5,12 @@ from models.base import Base
 
 
 class WorkoutSet(Base):
-    """One set (weight x reps) of one exercise inside one workout session."""
+    """
+    One row of an exercise inside a workout session.
+
+    weight_kg and reps are optional: a row without both just records that the
+    exercise was done (some users only care which exercises they did).
+    """
     __tablename__ = "workout_sets"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -14,8 +19,8 @@ class WorkoutSet(Base):
     )
     exercise_id: Mapped[int] = mapped_column(ForeignKey("exercises.id"), index=True, nullable=False)
     set_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    weight_kg: Mapped[float] = mapped_column(Float, nullable=False)
-    reps: Mapped[int] = mapped_column(Integer, nullable=False)
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reps: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     session = relationship("WorkoutSession", back_populates="sets")
     exercise = relationship("Exercise")

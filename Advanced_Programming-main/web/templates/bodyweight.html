@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Bodyweight tracker · Gym Tracker{% endblock %}
+{% block content %}
+{% set s = summary %}
+<h1 class="h3 mb-3">Bodyweight tracker</h1>
+
+<div class="row g-3 mb-3 text-center">
+  <div class="col-4">
+    <div class="card card-body py-3">
+      <div class="small text-body-secondary">Current</div>
+      <div class="metric fw-bold">{% if s.current_kg is not none %}{{ "%g"|format(s.current_kg) }} kg{% else %}–{% endif %}</div>
+    </div>
+  </div>
+  <div class="col-4">
+    <div class="card card-body py-3">
+      <div class="small text-body-secondary">Goal</div>
+      <div class="metric fw-bold">{% if s.goal_kg is not none %}{{ "%g"|format(s.goal_kg) }} kg{% else %}–{% endif %}</div>
+    </div>
+  </div>
+  <div class="col-4">
+    <div class="card card-body py-3">
+      <div class="small text-body-secondary">Remaining</div>
+      <div class="metric fw-bold text-success">{{ s.remaining or "–" }}</div>
+    </div>
+  </div>
+</div>
+
+{% if s.progress is not none %}
+<div class="mb-4">
+  <div class="d-flex justify-content-between small text-body-secondary mb-1">
+    <span>Progress to goal</span><span>{{ (s.progress * 100)|round|int }}%</span>
+  </div>
+  <div class="progress" role="progressbar" aria-label="Progress to goal"
+       aria-valuenow="{{ (s.progress * 100)|round|int }}" aria-valuemin="0" aria-valuemax="100">
+    <div class="progress-bar bg-success" style="width: {{ (s.progress * 100)|round|int }}%"></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-md-7">
+    <form method="post" action="/bodyweight/entries" class="card card-body h-100">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2 class="h6">New entry</h2>
+      {% if entry_error %}<div class="alert alert-danger py-2" role="alert">{{ entry_error }}</div>{% endif %}
+      <div class="row g-2">
+        <div class="col-12 col-sm-5">
+          <label for="entry_date" class="form-label small">Date</label>
+          <input id="entry_date" name="entry_date" type="date" class="form-control" max="{{ today }}"
+                 value="{{ entry_values.entry_date }}" required>
+        </div>
+        <div class="col-8 col-sm-4">
+          <label for="weight_kg" class="form-label small">Weight (kg)</label>
+          <input id="weight_kg" name="weight_kg" type="number" step="0.1" min="0.1" max="500" inputmode="decimal"
+                 class="form-control" placeholder="e.g. 81.5" value="{{ entry_values.weight_kg }}" required>
+        </div>
+        <div class="col-4 col-sm-3 d-grid align-items-end">
+          <button class="btn btn-primary mt-auto" type="submit">Add</button>
+        </div>
+      </div>
+      <div class="small text-body-secondary mt-2">One entry per day; a second entry for the same day replaces it.</div>
+    </form>
+  </div>
+  <div class="col-12 col-md-5">
+    <form method="post" action="/bodyweight/goal" class="card card-body h-100">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2 class="h6">Goal weight</h2>
+      {% if goal_error %}<div class="alert alert-danger py-2" role="alert">{{ goal_error }}</div>{% endif %}
+      <label for="goal_kg" class="form-label small">Target (kg)</label>
+      <div class="input-group">
+        <input id="goal_kg" name="goal_kg" type="number" step="0.1" min="0.1" max="500" inputmode="decimal"
+               class="form-control" placeholder="e.g. 75" value="{{ goal_value }}" required>
+        <button class="btn btn-outline-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<h2 class="h5">History</h2>
+{% if not s.entries %}
+<p class="text-body-secondary">No entries yet. Enter your first weight!</p>
+{% else %}
+<div class="card table-responsive">
+  <table class="table mb-0 align-middle">
+    <thead><tr><th class="ps-3">Date</th><th>Weight</th><th>Away from goal</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for e in s.entries %}
+      <tr>
+        <td class="ps-3 text-nowrap">{{ e.date.strftime("%d.%m.%Y") }}</td>
+        <td class="text-nowrap">{{ "%g"|format(e.weight_kg) }} kg</td>
+        <td class="text-body-secondary text-nowrap">{{ e.to_goal or "–" }}</td>
+        <td class="text-end pe-3">
+          <form method="post" action="/bodyweight/entries/{{ e.id }}/delete" onsubmit="return confirm('Delete this entry?');">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Delete entry of {{ e.date.strftime('%d.%m.%Y') }}">Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
