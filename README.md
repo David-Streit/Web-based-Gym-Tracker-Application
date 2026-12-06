@@ -27,6 +27,38 @@ In this module we transform it into a proper **web-based application**:
 
 These are starting responsibilities, not permanent silos. Everyone reviews each other's work and should be able to explain the whole draft. Responsibilities will be rotated as needed.
 
+## Run the web app locally (branch `jinja-frontend`)
+
+The web edition is one FastAPI application: server-rendered pages (Jinja2 + Bootstrap) under `/` and the REST API under `/api`. Both call the same service classes in `services/`.
+
+```bash
+cd Advanced_Programming-main
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn api.main:app --reload
+```
+
+- Web pages: http://127.0.0.1:8000/ (register, add an exercise, then "Log workout")
+- API docs (Swagger): http://127.0.0.1:8000/docs (use **Authorize** with your username and password to get a bearer token)
+- Tests: `python -m pytest` (from `Advanced_Programming-main/`)
+- The SQLite database is created in `Advanced_Programming-main/data/gym_tracker.db`. Delete that file to start fresh.
+- An admin account is created on first start (`admin` / `admin123`, change with `ADMIN_USERNAME` / `ADMIN_PASSWORD`). Admins cannot log workouts, so the workout pages and endpoints answer them with 403.
+- Behind HTTPS, set `COOKIE_SECURE=1` so the session cookie is only sent over HTTPS.
+
+### Security in the "log a workout" workflow
+
+| Check | Web pages | REST API |
+|---|---|---|
+| Identity | Login form, password verified with `pwdlib`; random session id in an HttpOnly, SameSite=Lax cookie; session data stays on the server (`web/sessions.py`) | `POST /api/auth/token` returns an opaque bearer token |
+| Not signed in | Redirect to `/login` | 401 |
+| Permission (role from the database, `services/permissions.py`) | 403 page for admins | 403 for admins |
+| Ownership (another user's workout id) | 404 | 404 |
+| CSRF | Hidden token in every POST form, compared with the server-side session; mismatch → 403 | Not needed (no cookies) |
+| Validation (business rules in `WorkoutService`) | Form shown again with the error and all inputs kept (400) | 400 / 422 |
+
+Successful form posts redirect with 303 (Post/Redirect/Get), so refreshing does not save twice. The tests in `tests/test_web_and_api_security.py` check each row of this table.
+
 ## 1. Analysis
 
 ### Scenario, users and goals

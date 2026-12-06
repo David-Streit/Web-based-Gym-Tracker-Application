@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Exercises · Gym Tracker{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">My exercises</h1>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/exercises" class="card card-body shadow-sm mb-3">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="name" class="form-label">New exercise</label>
+  <div class="input-group">
+    <input id="name" name="name" class="form-control" maxlength="100" placeholder="e.g. Bench press" value="{{ name }}" required>
+    <button class="btn btn-primary" type="submit">Add</button>
+  </div>
+</form>
+{% if exercises %}
+<ul class="list-group shadow-sm">
+  {% for ex in exercises %}
+  <li class="list-group-item d-flex justify-content-between align-items-center">
+    {{ ex.name }}
+    <form method="post" action="/exercises/{{ ex.id }}/delete">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Delete {{ ex.name }}">Delete</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+<a class="btn btn-primary mt-3" href="/workouts/new">Log a workout</a>
+{% else %}
+<p class="text-muted">No exercises yet.</p>
+{% endif %}
+{% endblock %}

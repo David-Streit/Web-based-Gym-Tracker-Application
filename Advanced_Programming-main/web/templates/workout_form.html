@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{% if workout_id %}Edit workout{% else %}Log workout{% endif %} · Gym Tracker{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">{% if workout_id %}Edit workout{% else %}Log a workout{% endif %}</h1>
+
+{% if not exercises %}
+<div class="alert alert-warning">You have no exercises yet. <a href="/exercises">Add an exercise</a> first, then come back.</div>
+{% endif %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+
+<form method="post" action="{% if workout_id %}/workouts/{{ workout_id }}/edit{% else %}/workouts{% endif %}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="card card-body shadow-sm mb-3">
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <label for="workout_date" class="form-label">Date</label>
+        <input id="workout_date" name="workout_date" type="date" class="form-control"
+               value="{{ values.workout_date }}" max="{{ today }}" required>
+      </div>
+      <div class="col-12 col-md-8">
+        <label for="notes" class="form-label">Notes <span class="text-muted">(optional)</span></label>
+        <input id="notes" name="notes" class="form-control" maxlength="1000" value="{{ values.notes }}">
+      </div>
+      <div class="col-12">
+        <span class="form-label d-block">Muscle groups trained <span class="text-muted">(optional, used for the heatmap)</span></span>
+        {% for m in muscles %}
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="checkbox" name="muscle_ids" id="muscle-{{ m.id }}" value="{{ m.id }}"
+                 {% if m.id|string in values.muscle_ids %}checked{% endif %}>
+          <label class="form-check-label" for="muscle-{{ m.id }}">{{ m.name }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card card-body shadow-sm mb-3">
+    <h2 class="h5">Sets</h2>
+    <p class="small text-muted mb-2">One row per set. Empty rows are ignored. Leave the weight empty for bodyweight.</p>
+    <div class="row g-2 d-none d-md-flex small text-muted">
+      <div class="col-md-6">Exercise</div><div class="col-md-3">Weight (kg)</div><div class="col-md-3">Reps</div>
+    </div>
+    {% for row in values.rows %}
+    <div class="row g-2 mb-2 pb-2 border-bottom">
+      <div class="col-12 col-md-6">
+        <select name="exercise_id" class="form-select" aria-label="Exercise of set {{ loop.index }}">
+          <option value="">Set {{ loop.index }}: choose exercise…</option>
+          {% for ex in exercises %}
+          <option value="{{ ex.id }}" {% if row.exercise_id == ex.id|string %}selected{% endif %}>{{ ex.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <input name="weight_kg" type="number" step="0.25" min="0" max="1000" inputmode="decimal" class="form-control"
+               placeholder="kg" aria-label="Weight in kg of set {{ loop.index }}" value="{{ row.weight_kg }}">
+      </div>
+      <div class="col-6 col-md-3">
+        <input name="reps" type="number" step="1" min="1" max="1000" inputmode="numeric" class="form-control"
+               placeholder="reps" aria-label="Reps of set {{ loop.index }}" value="{{ row.reps }}">
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="d-flex gap-2">
+    <button class="btn btn-primary btn-lg" type="submit">Save workout</button>
+    <a class="btn btn-outline-secondary btn-lg" href="{% if workout_id %}/workouts/{{ workout_id }}{% else %}/workouts{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
