@@ -20,9 +20,12 @@
       <ul class="navbar-nav me-auto">
         {# The view reflects the policy; the server still enforces it on every route. #}
         {% if "workouts:log" in user.permissions %}
-        <li class="nav-item"><a class="nav-link" href="/workouts">Workouts</a></li>
-        <li class="nav-item"><a class="nav-link" href="/workouts/new">Log workout</a></li>
-        <li class="nav-item"><a class="nav-link" href="/exercises">Exercises</a></li>
+        <li class="nav-item"><a class="nav-link{% if request.url.path == '/workouts' or request.url.path.startswith('/workouts/') and request.url.path != '/workouts/new' %} active{% endif %}" href="/workouts">Workouts</a></li>
+        <li class="nav-item"><a class="nav-link{% if request.url.path == '/workouts/new' %} active{% endif %}" href="/workouts/new">Log workout</a></li>
+        <li class="nav-item"><a class="nav-link{% if request.url.path.startswith('/exercises') %} active{% endif %}" href="/exercises">Exercises</a></li>
+        {% endif %}
+        {% if "bodyweight:track" in user.permissions %}
+        <li class="nav-item"><a class="nav-link{% if request.url.path.startswith('/bodyweight') %} active{% endif %}" href="/bodyweight">Bodyweight tracker</a></li>
         {% endif %}
       </ul>
       <span class="navbar-text me-3">{{ user.username }}{% if user.role == "admin" %} (admin){% endif %}</span>

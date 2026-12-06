@@ -24,7 +24,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from services.auth_service import AuthService
 from services.errors import NotFoundError, ValidationError
-from services.permissions import LOG_WORKOUTS, Principal, principal_for
+from services.permissions import LOG_WORKOUTS, TRACK_BODYWEIGHT, Principal, principal_for
+from services.weight_service import WeightService
 from services.workout_service import WorkoutService
 from web.sessions import (
     COOKIE_SECURE,
@@ -39,6 +40,7 @@ router = APIRouter(include_in_schema=False)
 
 auth_service = AuthService()
 workout_service = WorkoutService()
+weight_service = WeightService()
 
 SET_ROWS = 8  # empty set rows shown on the "log workout" form
 
@@ -88,8 +90,15 @@ def can_log_workouts(ctx: Annotated[BrowserContext, Depends(browser_user)]) -> B
     return ctx
 
 
+def can_track_bodyweight(ctx: Annotated[BrowserContext, Depends(browser_user)]) -> BrowserContext:
+    if TRACK_BODYWEIGHT not in ctx.user.permissions:
+        raise HTTPException(status_code=403, detail="Your account is not allowed to track bodyweight.")
+    return ctx
+
+
 SignedIn = Annotated[BrowserContext, Depends(browser_user)]
 Lifter = Annotated[BrowserContext, Depends(can_log_workouts)]
+WeightTracker = Annotated[BrowserContext, Depends(can_track_bodyweight)]
 
 
 def check_csrf(session: Session, token: str | None) -> None:
@@ -432,6 +441,76 @@ def exercise_delete(request: Request, exercise_id: int, ctx: Lifter, csrf: Annot
         return _exercises_page(request, ctx, error=str(error), status_code=400)
     ctx.session.flashes.append(("success", "Exercise deleted."))
     return redirect("/exercises")
+
+
+# --------------------------------------------------------------------------
+# Bodyweight tracker (separate from workouts, same page as the NiceGUI version)
+# --------------------------------------------------------------------------
+def _parse_kg(value: str) -> float:
+    try:
+        return float((value or "").strip().replace(",", "."))
+    except ValueError:
+        raise ValidationError("Enter the weight in kg, e.g. 81.5.")
+
+
+def _bodyweight_page(request: Request, ctx: BrowserContext, *, entry_values=None, goal_value=None,
+                     entry_error=None, goal_error=None, status_code=200):
+    summary = weight_service.summary(ctx.user.id)
+    return render(request, "bodyweight.html", {
+        "summary": summary,
+        "today": date.today().isoformat(),
+        "entry_values": entry_values or {"entry_date": date.today().isoformat(), "weight_kg": ""},
+        "goal_value": goal_value if goal_value is not None else
+                      ("" if summary["goal_kg"] is None else f"{summary['goal_kg']:g}"),
+        "entry_error": entry_error,
+        "goal_error": goal_error,
+    }, session=ctx.session, user=ctx.user, status_code=status_code)
+
+
+@router.get("/bodyweight")
+def bodyweight(request: Request, ctx: WeightTracker):
+    return _bodyweight_page(request, ctx)
+
+
+@router.post("/bodyweight/entries")
+def bodyweight_add(request: Request, ctx: WeightTracker,
+                   entry_date: Annotated[str, Form()] = "", weight_kg: Annotated[str, Form()] = "",
+                   csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    values = {"entry_date": entry_date, "weight_kg": weight_kg}
+    try:
+        try:
+            day = date.fromisoformat(entry_date)
+        except ValueError:
+            raise ValidationError("Enter a valid date.")
+        weight_service.add_entry(ctx.user.id, day, _parse_kg(weight_kg))
+    except ValueError as error:
+        return _bodyweight_page(request, ctx, entry_values=values, entry_error=str(error), status_code=400)
+    ctx.session.flashes.append(("success", "Entry saved."))
+    return redirect("/bodyweight")
+
+
+@router.post("/bodyweight/goal")
+def bodyweight_goal(request: Request, ctx: WeightTracker,
+                    goal_kg: Annotated[str, Form()] = "", csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        weight_service.set_goal(ctx.user.id, _parse_kg(goal_kg))
+    except ValueError as error:
+        return _bodyweight_page(request, ctx, goal_value=goal_kg, goal_error=str(error), status_code=400)
+    ctx.session.flashes.append(("success", "Goal saved."))
+    return redirect("/bodyweight")
+
+
+@router.post("/bodyweight/entries/{entry_id}/delete")
+def bodyweight_delete(entry_id: int, ctx: WeightTracker, csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        weight_service.delete_entry(entry_id, ctx.user.id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Entry not found.")
+    ctx.session.flashes.append(("success", "Entry deleted."))
+    return redirect("/bodyweight")
 
 
 # --------------------------------------------------------------------------

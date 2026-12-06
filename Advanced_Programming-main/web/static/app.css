@@ -49,3 +49,4 @@ body { background: var(--bs-body-bg); }
 .heatmap svg { max-width: 420px; width: 100%; height: auto; }
 
 .password-toggle svg { width: 1.1rem; height: 1.1rem; }
+.metric { font-size: clamp(1rem, 4.2vw, 1.5rem); white-space: nowrap; }

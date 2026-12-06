@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from db.engine import init_db
-from api.routes import auth, exercises, workouts
+from api.routes import auth, bodyweight, exercises, workouts
 from web.pages import install_pages
 
 
@@ -34,6 +34,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(workouts.router)
 app.include_router(exercises.router)
+app.include_router(bodyweight.router)
 
 
 @app.get("/api/health", tags=["Health"])

@@ -294,3 +294,42 @@ def test_heatmap_counts_muscles_per_week(client, alice):
     page = client.get("/workouts")
     assert "This week" in page.text and "heat-1" in page.text
     assert "Last week" in client.get("/workouts?week=1").text
+
+
+# ---------------------------------------------------------------- bodyweight tracker
+def test_bodyweight_page_flow(client, alice):
+    web_login(client, "alice", "alice-pw")
+    page = client.get("/bodyweight")
+    assert page.status_code == 200 and "No entries yet" in page.text
+    token = csrf_from(page.text)
+    earlier = (date.today() - timedelta(days=7)).isoformat()
+    assert client.post("/bodyweight/entries", data={"csrf": token, "entry_date": earlier, "weight_kg": "85"},
+                       follow_redirects=False).status_code == 303
+    client.post("/bodyweight/entries", data={"csrf": token, "entry_date": TODAY, "weight_kg": "82,5"})
+    client.post("/bodyweight/goal", data={"csrf": token, "goal_kg": "80"})
+    page = client.get("/bodyweight").text
+    assert "82.5 kg" in page and "Lose 2.5 kg" in page and "50%" in page
+
+    bad = client.post("/bodyweight/entries", data={"csrf": token, "entry_date": TODAY, "weight_kg": "-3"})
+    assert bad.status_code == 400 and 'value="-3"' in bad.text
+
+
+def test_bodyweight_api_and_ownership(client, alice, bob):
+    alice_h = api_headers(client, "alice", "alice-pw")
+    r = client.post("/api/bodyweight/entries", json={"entry_date": TODAY, "weight_kg": 70.2}, headers=alice_h)
+    assert r.status_code == 201
+    entry_id = r.json()["id"]
+    assert client.put("/api/bodyweight/goal", json={"goal_kg": 72}, headers=alice_h).json()["remaining"] == "Gain 1.8 kg"
+
+    bob_h = api_headers(client, "bob", "bob-pw")
+    assert client.get(f"/api/bodyweight/entries/{entry_id}", headers=bob_h).status_code == 404
+    assert client.delete(f"/api/bodyweight/entries/{entry_id}", headers=bob_h).status_code == 404
+    assert client.get("/api/bodyweight").status_code == 401
+    admin_h = api_headers(client, "admin", "admin123")
+    assert client.get("/api/bodyweight", headers=admin_h).status_code == 403
+    assert client.delete(f"/api/bodyweight/entries/{entry_id}", headers=alice_h).status_code == 204
+
+
+def test_admin_cannot_open_bodyweight_page(client):
+    web_login(client, "admin", "admin123")
+    assert client.get("/bodyweight").status_code == 403
