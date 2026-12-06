@@ -232,3 +232,65 @@ def test_pages_and_api_share_the_same_data(client, alice):
     client.post("/api/workouts", json=workout_body(alice["exercise_id"]), headers=h)
     web_login(client, "alice", "alice-pw")
     assert "Push day" in client.get("/workouts").text
+
+
+# ---------------------------------------------------------------- optional fields, built-in exercises, week view
+def builtin_id(user_id: int, name: str) -> int:
+    return next(e["id"] for e in WorkoutService().list_available_exercises(user_id) if e["name"] == name)
+
+
+def test_workout_with_only_muscle_groups(client, alice):
+    h = api_headers(client, "alice", "alice-pw")
+    r = client.post("/api/workouts", json={"workout_date": TODAY, "muscle_ids": [1, 2]}, headers=h)
+    assert r.status_code == 201 and r.json()["set_count"] == 0
+
+
+def test_exercise_without_sets_or_weight(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    r = client.post("/workouts", data={"csrf": token, "workout_date": TODAY,
+                                       "exercise_id": [str(alice["exercise_id"]), str(alice["exercise_id"])],
+                                       "weight_kg": ["", ""], "reps": ["", "12"]}, follow_redirects=False)
+    assert r.status_code == 303
+    workout = WorkoutService().list_workouts(alice["id"])[0]
+    assert workout["entries"][0]["sets"] == [{"set_number": 1, "weight_kg": None, "reps": 12}]
+
+
+def test_empty_workout_is_rejected(client, alice):
+    h = api_headers(client, "alice", "alice-pw")
+    r = client.post("/api/workouts", json={"workout_date": TODAY}, headers=h)
+    assert r.status_code == 400 and "at least one" in r.json()["detail"]
+
+
+def test_builtin_exercises_available_and_hideable(client, alice, bob):
+    bench = builtin_id(alice["id"], "Barbell Bench Press")
+    web_login(client, "alice", "alice-pw")
+    assert "Barbell Bench Press" in client.get("/workouts/new").text
+    token = csrf_from(client.get("/exercises").text)
+    assert client.post(f"/exercises/{bench}/delete", data={"csrf": token}, follow_redirects=False).status_code == 303
+    assert "<span>Barbell Bench Press</span>" not in client.get("/exercises").text
+    # Only hidden for alice, not for bob
+    assert any(e["id"] == bench for e in WorkoutService().list_available_exercises(bob["id"]))
+    # Bob cannot delete alice's custom exercise
+    bob_h = api_headers(client, "bob", "bob-pw")
+    assert client.delete(f"/api/exercises/{alice['exercise_id']}", headers=bob_h).status_code == 404
+
+
+def test_heatmap_counts_muscles_per_week(client, alice):
+    service = WorkoutService()
+    squat = builtin_id(alice["id"], "Back Squat")  # muscle group: Legs
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    days = [monday + timedelta(days=i) for i in range(3) if monday + timedelta(days=i) <= today]
+    # Legs ticked manually once, plus via the squat exercise on the other days
+    service.log_workout(alice["id"], days[0], None, muscle_ids=[1, 2])
+    for d in days[1:]:
+        service.log_workout(alice["id"], d, None, entries=[{"exercise_id": squat, "sets": []}])
+    levels = service.week_overview(alice["id"], 0)["levels"]
+    assert levels["legs"] == min(len(days), 3)
+    assert levels["chest"] == 1 and levels["back"] == 0
+
+    web_login(client, "alice", "alice-pw")
+    page = client.get("/workouts")
+    assert "This week" in page.text and "heat-1" in page.text
+    assert "Last week" in client.get("/workouts?week=1").text

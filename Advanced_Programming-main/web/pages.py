@@ -228,12 +228,20 @@ def _blank_rows(count: int) -> list[dict[str, str]]:
     return [{"exercise_id": "", "weight_kg": "", "reps": ""} for _ in range(count)]
 
 
+def _grouped_exercises(user_id: int) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Exercises grouped by muscle group (for <optgroup> and the exercises page)."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for ex in workout_service.list_available_exercises(user_id):
+        groups.setdefault(ex["muscle_name"], []).append(ex)
+    return list(groups.items())
+
+
 def _form_context(user_id: int, values: dict[str, Any], error: str | None, workout_id: int | None = None):
     return {
         "values": values,
         "error": error,
         "workout_id": workout_id,
-        "exercises": workout_service.list_exercises(user_id),
+        "exercise_groups": _grouped_exercises(user_id),
         "muscles": workout_service.list_muscles(),
         "today": date.today().isoformat(),
     }
@@ -269,8 +277,8 @@ def _read_workout_form(form) -> tuple[dict[str, Any], dict[str, Any] | None, str
             return values, None, f"Row {number}: choose an exercise."
         try:
             exercise_id = int(exercise)
-            reps_value = int(reps)
-            weight_value = float(weight.replace(",", ".")) if weight else 0.0  # empty = bodyweight
+            reps_value = int(reps) if reps else None          # optional
+            weight_value = float(weight.replace(",", ".")) if weight else None  # optional
         except ValueError:
             return values, None, f"Row {number}: enter the weight in kg and the reps as a whole number."
         grouped.setdefault(exercise_id, []).append({"weight_kg": weight_value, "reps": reps_value})
@@ -285,9 +293,11 @@ def _read_workout_form(form) -> tuple[dict[str, Any], dict[str, Any] | None, str
 
 
 @router.get("/workouts")
-def workouts_list(request: Request, ctx: Lifter):
-    workouts = workout_service.list_workouts(ctx.user.id)
-    return render(request, "workouts_list.html", {"workouts": workouts}, session=ctx.session, user=ctx.user)
+def workouts_week(request: Request, ctx: Lifter, week: int = 0):
+    """Weekly overview: workouts of the week + muscle heatmap. ?week=1 is last week."""
+    week = max(week, 0)
+    overview = workout_service.week_overview(ctx.user.id, week)
+    return render(request, "workouts_week.html", {"overview": overview}, session=ctx.session, user=ctx.user)
 
 
 @router.get("/workouts/new")
@@ -330,10 +340,14 @@ def workout_detail(request: Request, workout_id: int, ctx: Lifter):
 @router.get("/workouts/{workout_id}/edit")
 def workout_edit(request: Request, workout_id: int, ctx: Lifter):
     workout = _get_own_workout(workout_id, ctx.user.id)
-    rows = [
-        {"exercise_id": str(e["exercise_id"]), "weight_kg": f"{s['weight_kg']:g}", "reps": str(s["reps"])}
-        for e in workout["entries"] for s in e["sets"]
-    ]
+    rows = []
+    for e in workout["entries"]:
+        for s in e["sets"] or [{"weight_kg": None, "reps": None}]:
+            rows.append({
+                "exercise_id": str(e["exercise_id"]),
+                "weight_kg": "" if s["weight_kg"] is None else f"{s['weight_kg']:g}",
+                "reps": "" if s["reps"] is None else str(s["reps"]),
+            })
     rows += _blank_rows(max(SET_ROWS - len(rows), 2))
     values = {
         "workout_date": workout["workout_date"].isoformat(),
@@ -379,9 +393,11 @@ def workout_delete(workout_id: int, ctx: Lifter, csrf: Annotated[str, Form()] = 
 # --------------------------------------------------------------------------
 # Exercises (needed before sets can be logged)
 # --------------------------------------------------------------------------
-def _exercises_page(request: Request, ctx: BrowserContext, name: str = "", error: str | None = None, status_code=200):
+def _exercises_page(request: Request, ctx: BrowserContext, name: str = "", muscle_group_id: str = "",
+                    error: str | None = None, status_code=200):
     return render(request, "exercises.html",
-                  {"exercises": workout_service.list_exercises(ctx.user.id), "name": name, "error": error},
+                  {"exercise_groups": _grouped_exercises(ctx.user.id), "muscles": workout_service.list_muscles(),
+                   "name": name, "muscle_group_id": muscle_group_id, "error": error},
                   session=ctx.session, user=ctx.user, status_code=status_code)
 
 
@@ -392,12 +408,15 @@ def exercises_list(request: Request, ctx: Lifter):
 
 @router.post("/exercises")
 def exercise_create(request: Request, ctx: Lifter,
-                    name: Annotated[str, Form()] = "", csrf: Annotated[str, Form()] = ""):
+                    name: Annotated[str, Form()] = "", muscle_group_id: Annotated[str, Form()] = "",
+                    csrf: Annotated[str, Form()] = ""):
     check_csrf(ctx.session, csrf)
     try:
-        workout_service.create_exercise(ctx.user.id, name)
+        muscle = int(muscle_group_id) if muscle_group_id else None
+        workout_service.create_exercise(ctx.user.id, name, muscle)
     except ValueError as error:
-        return _exercises_page(request, ctx, name, str(error), status_code=400)
+        message = "Unknown muscle group." if "invalid literal" in str(error) else str(error)
+        return _exercises_page(request, ctx, name, muscle_group_id, message, status_code=400)
     ctx.session.flashes.append(("success", f"Exercise '{name.strip()}' added."))
     return redirect("/exercises")
 

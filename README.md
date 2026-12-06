@@ -39,7 +39,9 @@ pip install -r requirements-dev.txt
 uvicorn api.main:app --reload
 ```
 
-- Web pages: http://127.0.0.1:8000/ (register, add an exercise, then "Log workout")
+- Web pages: http://127.0.0.1:8000/ (register, then "Log workout"; about 55 common exercises are built in, own exercises can be added under "Exercises")
+- "Workouts" shows the weekly overview: the week's workouts and a muscle heatmap (green = trained once, yellow = twice, red = three times or more). A muscle group counts if it was ticked or if one of the workout's exercises belongs to it.
+- Logging is flexible: a workout needs at least one muscle group or one exercise; sets, weight and reps are optional.
 - API docs (Swagger): http://127.0.0.1:8000/docs (use **Authorize** with your username and password to get a bearer token)
 - Tests: `python -m pytest` (from `Advanced_Programming-main/`)
 - The SQLite database is created in `Advanced_Programming-main/data/gym_tracker.db`. Delete that file to start fresh.

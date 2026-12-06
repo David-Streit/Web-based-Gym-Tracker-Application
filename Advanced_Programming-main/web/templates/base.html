@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Gym Progress Tracker{% endblock %}</title>
   <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+  <link href="/static/app.css" rel="stylesheet">
 </head>
-<body class="bg-light">
-<nav class="navbar navbar-expand-md navbar-dark bg-dark mb-4">
+<body>
+<nav class="navbar navbar-expand-md gt-navbar mb-4">
   <div class="container">
     <a class="navbar-brand" href="/">Gym Tracker</a>
     {% if user %}
@@ -27,7 +28,7 @@
       <span class="navbar-text me-3">{{ user.username }}{% if user.role == "admin" %} (admin){% endif %}</span>
       <form method="post" action="/logout" class="d-inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="btn btn-outline-light btn-sm" type="submit">Sign out</button>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Sign out</button>
       </form>
     </div>
     {% endif %}
@@ -43,5 +44,19 @@
   {% block content %}{% endblock %}
 </main>
 <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+<script>
+  // Eye button next to password fields: show / hide the typed password.
+  document.querySelectorAll("[data-password-toggle]").forEach(function (button) {
+    var input = document.getElementById(button.dataset.passwordToggle);
+    button.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.setAttribute("aria-pressed", show);
+      button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      button.querySelector(".eye-open").classList.toggle("d-none", show);
+      button.querySelector(".eye-closed").classList.toggle("d-none", !show);
+    });
+  });
+</script>
 </body>
 </html>

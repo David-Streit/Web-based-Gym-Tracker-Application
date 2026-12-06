@@ -37,10 +37,15 @@ def init_db() -> None:
     from models.workout_session import WorkoutSession  # noqa: F401
     from models.muscle_group import MuscleGroup  # noqa: F401
     from models.session_muscle import SessionMuscle  # noqa: F401
-    from models.exercise import Exercise  # noqa: F401
+    from models.exercise import Exercise, HiddenExercise  # noqa: F401
     from models.personal_record import PersonalRecord  # noqa: F401
     from models.weight_entry import WeightEntry, WeightGoal  # noqa: F401
     from models.workout_set import WorkoutSet  # noqa: F401
+
+    # Older databases: exercises.user_id was NOT NULL and there was no muscle_group_id.
+    # Must run before create_all() (it may rebuild the exercises table).
+    _migrate_exercises_table(engine)
+    _migrate_workout_sets_table(engine)
 
     Base.metadata.create_all(engine)
 
@@ -69,6 +74,74 @@ def init_db() -> None:
             session.commit()
 
     _seed_admin_user()
+    _seed_default_exercises()
+
+
+def _migrate_exercises_table(engine: Engine) -> None:
+    insp = inspect(engine)
+    if not insp.has_table("exercises"):
+        return
+    cols = {c["name"]: c for c in insp.get_columns("exercises")}
+    if "muscle_group_id" in cols and cols["user_id"]["nullable"]:
+        return
+    # SQLite cannot drop NOT NULL with ALTER TABLE, so rebuild the table and keep the ids.
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE exercises RENAME TO exercises_old"))
+        conn.execute(text(
+            "CREATE TABLE exercises ("
+            " id INTEGER NOT NULL PRIMARY KEY,"
+            " user_id INTEGER REFERENCES users(id),"
+            " name VARCHAR(100) NOT NULL,"
+            " muscle_group_id INTEGER REFERENCES muscle_groups(id))"
+        ))
+        conn.execute(text("INSERT INTO exercises (id, user_id, name) SELECT id, user_id, name FROM exercises_old"))
+        conn.execute(text("DROP TABLE exercises_old"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercises_user_id ON exercises (user_id)"))
+
+
+def _migrate_workout_sets_table(engine: Engine) -> None:
+    # weight_kg / reps became optional. Rebuild if the old NOT NULL version exists.
+    insp = inspect(engine)
+    if not insp.has_table("workout_sets"):
+        return
+    cols = {c["name"]: c for c in insp.get_columns("workout_sets")}
+    if cols["reps"]["nullable"] and cols["weight_kg"]["nullable"]:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE workout_sets RENAME TO workout_sets_old"))
+        conn.execute(text(
+            "CREATE TABLE workout_sets ("
+            " id INTEGER NOT NULL PRIMARY KEY,"
+            " workout_session_id INTEGER NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE,"
+            " exercise_id INTEGER NOT NULL REFERENCES exercises(id),"
+            " set_number INTEGER NOT NULL,"
+            " weight_kg FLOAT,"
+            " reps INTEGER)"
+        ))
+        conn.execute(text("INSERT INTO workout_sets SELECT id, workout_session_id, exercise_id, set_number, weight_kg, reps FROM workout_sets_old"))
+        conn.execute(text("DROP TABLE workout_sets_old"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_workout_sets_workout_session_id ON workout_sets (workout_session_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_workout_sets_exercise_id ON workout_sets (exercise_id)"))
+
+
+def _seed_default_exercises() -> None:
+    """Add missing built-in exercises (user_id NULL). Safe to run on every start."""
+    from db.default_exercises import DEFAULT_EXERCISES
+    from db.session import get_session
+    from models.exercise import Exercise
+    from models.muscle_group import MuscleGroup
+
+    with get_session() as session:
+        muscle_ids = {m.name: m.id for m in session.query(MuscleGroup).all()}
+        existing = {e.name for e in session.query(Exercise).filter(Exercise.user_id.is_(None)).all()}
+        new = [
+            Exercise(user_id=None, name=name, muscle_group_id=muscle_ids.get(muscle))
+            for name, muscle in DEFAULT_EXERCISES
+            if name not in existing
+        ]
+        if new:
+            session.add_all(new)
+            session.commit()
 
 
 def _ensure_is_admin_column(engine: Engine) -> None:

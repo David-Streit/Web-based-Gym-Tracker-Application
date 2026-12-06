@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Workouts · Gym Tracker{% endblock %}
+{% block content %}
+{% set o = overview %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <h1 class="h3 mb-0">Weekly overview</h1>
+  <a class="btn btn-primary" href="/workouts/new">+ Log workout</a>
+</div>
+
+<div class="d-flex align-items-center justify-content-center gap-3 mb-3">
+  <a class="btn btn-outline-primary" href="/workouts?week={{ o.week_offset + 1 }}" aria-label="Previous week">&larr;</a>
+  <div class="text-center">
+    <div class="fw-semibold">
+      {% if o.week_offset == 0 %}This week{% elif o.week_offset == 1 %}Last week{% else %}{{ o.week_offset }} weeks ago{% endif %}
+    </div>
+    <div class="small text-body-secondary">{{ o.week_start.strftime("%d.%m.%Y") }} – {{ o.week_end.strftime("%d.%m.%Y") }}</div>
+  </div>
+  {% if o.week_offset > 0 %}
+  <a class="btn btn-outline-primary" href="/workouts?week={{ o.week_offset - 1 }}" aria-label="Next week">&rarr;</a>
+  {% else %}
+  <span class="btn btn-outline-secondary disabled" aria-disabled="true">&rarr;</span>
+  {% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-12 col-lg-6">
+    <h2 class="h5">Workouts</h2>
+    {% if not o.workouts %}
+      <div class="card card-body text-center text-body-secondary">
+        No workouts this week. <a href="/workouts/new">Log a workout</a>.
+      </div>
+    {% else %}
+    <div class="list-group">
+      {% for w in o.workouts %}
+      <a class="list-group-item list-group-item-action" href="/workouts/{{ w.id }}">
+        <div class="d-flex justify-content-between flex-wrap">
+          <strong>{{ w.workout_date.strftime("%a, %d.%m.%Y") }}</strong>
+          {% if w.set_count %}<span class="text-body-secondary small">{{ w.set_count }} set{{ "s" if w.set_count != 1 }}</span>{% endif %}
+        </div>
+        <div class="small mt-1">
+          {% for e in w.entries %}<span class="badge gt-badge me-1">{{ e.exercise_name }}</span>{% endfor %}
+          {% for m in w.trained_muscles %}<span class="badge gt-muscle me-1">{{ m }}</span>{% endfor %}
+        </div>
+        {% if w.notes %}<div class="small text-body-secondary text-truncate mt-1">{{ w.notes }}</div>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <h2 class="h5 mt-4">Muscle groups this week</h2>
+    <ul class="list-group">
+      {% for m in o.muscles %}
+      <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+        <span><span class="legend-dot heat-{{ m.level }} me-2 align-middle"></span>{{ m.name }}</span>
+        <span class="small {% if m.count %}text-success fw-semibold{% else %}text-body-secondary{% endif %}">
+          {{ m.count }}×
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <div class="card card-body">
+      {% with levels = o.levels %}{% include "_heatmap.html" %}{% endwith %}
+      <div class="d-flex flex-wrap justify-content-center gap-3 small mt-2">
+        <span><span class="legend-dot heat-0 align-middle me-1"></span>Not trained</span>
+        <span><span class="legend-dot heat-1 align-middle me-1"></span>1×</span>
+        <span><span class="legend-dot heat-2 align-middle me-1"></span>2×</span>
+        <span><span class="legend-dot heat-3 align-middle me-1"></span>3× or more</span>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

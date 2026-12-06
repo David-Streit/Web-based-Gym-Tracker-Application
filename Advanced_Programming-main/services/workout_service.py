@@ -1,11 +1,13 @@
 from __future__ import annotations
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from db.session import get_session
 from models.muscle_group import MuscleGroup
 from models.session_muscle import SessionMuscle
 from models.workout_session import WorkoutSession
-from models.exercise import Exercise
+from sqlalchemy import and_, or_
+from models.exercise import Exercise, HiddenExercise
+from utils.dates import week_range
 from models.workout_set import WorkoutSet
 from services.errors import NotFoundError, ValidationError
 
@@ -259,35 +261,50 @@ class WorkoutService:
             )
             return [{"id": e.id, "name": e.name} for e in exercises]
 
-    def create_exercise(self, user_id: int, name: str) -> int:
-        if not name or not name.strip():
-            raise ValueError("Exercise name cannot be empty.")
-        
+    def create_exercise(self, user_id: int, name: str, muscle_group_id: int | None = None) -> int:
+        name = (name or "").strip()
+        if not name:
+            raise ValidationError("Exercise name cannot be empty.")
+        if len(name) > 100:
+            raise ValidationError("Exercise name can be at most 100 characters.")
+
         with get_session() as session:
             # Check if exercise already exists for this user
             existing = (
                 session.query(Exercise)
-                .filter(Exercise.user_id == user_id, Exercise.name == name.strip())
+                .filter(Exercise.user_id == user_id, Exercise.name == name)
                 .first()
             )
             if existing:
-                raise ValueError(f"Exercise '{name}' already exists.")
-            
-            exercise = Exercise(user_id=user_id, name=name.strip())
+                raise ValidationError(f"Exercise '{name}' already exists.")
+            if muscle_group_id is not None and session.get(MuscleGroup, muscle_group_id) is None:
+                raise ValidationError("Unknown muscle group.")
+
+            exercise = Exercise(user_id=user_id, name=name, muscle_group_id=muscle_group_id)
             session.add(exercise)
             session.commit()
             session.refresh(exercise)
             return exercise.id
 
     def delete_exercise(self, exercise_id: int, user_id: int) -> None:
+        """
+        Custom exercise -> deleted (blocked if it is used in a logged workout).
+        Built-in exercise -> hidden for this user only; logged workouts keep it.
+        """
         with get_session() as session:
-            exercise = (
-                session.query(Exercise)
-                .filter(Exercise.id == exercise_id, Exercise.user_id == user_id)
-                .first()
-            )
-            if exercise is None:
+            exercise = session.get(Exercise, exercise_id)
+            if exercise is None or exercise.user_id not in (None, user_id):
                 raise NotFoundError("Exercise not found.")
+
+            if exercise.user_id is None:
+                already = session.query(HiddenExercise).filter(
+                    HiddenExercise.user_id == user_id, HiddenExercise.exercise_id == exercise_id
+                ).first()
+                if already is not None:
+                    raise NotFoundError("Exercise not found.")
+                session.add(HiddenExercise(user_id=user_id, exercise_id=exercise_id))
+                session.commit()
+                return
 
             used = session.query(WorkoutSet).filter(WorkoutSet.exercise_id == exercise_id).first()
             if used is not None:
@@ -295,7 +312,34 @@ class WorkoutService:
 
             session.delete(exercise)
             session.commit()
-            
+
+    def _available_exercises_query(self, session, user_id: int):
+        hidden = session.query(HiddenExercise.exercise_id).filter(HiddenExercise.user_id == user_id)
+        return session.query(Exercise).filter(
+            or_(
+                Exercise.user_id == user_id,
+                and_(Exercise.user_id.is_(None), Exercise.id.not_in(hidden)),
+            )
+        )
+
+    def list_available_exercises(self, user_id: int) -> list[dict[str, Any]]:
+        """Built-in (not hidden) + the user's own exercises, sorted by muscle group and name."""
+        with get_session() as session:
+            rows = self._available_exercises_query(session, user_id).all()
+            result = [
+                {
+                    "id": e.id,
+                    "name": e.name,
+                    "muscle_group_id": e.muscle_group_id,
+                    "muscle_name": e.muscle.name if e.muscle else "Other",
+                    "is_default": e.user_id is None,
+                }
+                for e in rows
+            ]
+            order = {m["name"]: m["id"] for m in self.list_muscles()}
+            result.sort(key=lambda e: (order.get(e["muscle_name"], 99), e["name"].lower()))
+            return result
+
 #Personal Records
     def save_pr(self, user_id: int, exercise_name: str, weight_kg: float, recorded_date: date) -> None:
         if weight_kg <= 0:
@@ -421,6 +465,9 @@ class WorkoutService:
     # (api/routes/workouts.py), so the business rules live only here.
     #
     # entries = [{"exercise_id": 12, "sets": [{"weight_kg": 70.0, "reps": 8}, ...]}, ...]
+    # Everything is optional except: a workout needs at least one muscle group
+    # or one exercise. An exercise may have no sets, and a set may leave out
+    # weight and/or reps.
     # ------------------------------------------------------------------
     def _check_workout_input(self, workout_date: date, notes: str | None) -> str | None:
         if workout_date > date.today():
@@ -432,26 +479,33 @@ class WorkoutService:
 
     def _build_sets(self, session, user_id: int, entries: list[dict[str, Any]]) -> list[WorkoutSet]:
         sets: list[WorkoutSet] = []
-        own_exercise_ids = {
-            row[0] for row in session.query(Exercise.id).filter(Exercise.user_id == user_id).all()
+        allowed_ids = {e.id for e in self._available_exercises_query(session, user_id).all()}
+        # Exercises already used in this user's workouts stay allowed (e.g. a hidden built-in one).
+        allowed_ids |= {
+            row[0] for row in session.query(WorkoutSet.exercise_id)
+            .join(WorkoutSession, WorkoutSession.id == WorkoutSet.workout_session_id)
+            .filter(WorkoutSession.user_id == user_id).all()
         }
         for entry in entries or []:
             exercise_id = entry.get("exercise_id")
-            if exercise_id not in own_exercise_ids:
+            if exercise_id not in allowed_ids:
                 # Another user's exercise is treated like a missing one.
-                raise ValidationError("Exercise not found. Choose one of your own exercises.")
-            for number, s in enumerate(entry.get("sets") or [], start=1):
+                raise ValidationError("Exercise not found. Choose one from your list.")
+            given = [s for s in (entry.get("sets") or []) if s.get("reps") is not None or s.get("weight_kg") is not None]
+            if not given:
+                # Exercise done, no details recorded.
+                sets.append(WorkoutSet(exercise_id=exercise_id, set_number=1, weight_kg=None, reps=None))
+                continue
+            for number, s in enumerate(given, start=1):
                 reps, weight = s.get("reps"), s.get("weight_kg")
-                if not isinstance(reps, int) or reps <= 0 or reps > MAX_REPS:
+                if reps is not None and (not isinstance(reps, int) or reps <= 0 or reps > MAX_REPS):
                     raise ValidationError(f"Reps must be a whole number between 1 and {MAX_REPS}.")
-                if weight is None or weight < 0 or weight > MAX_WEIGHT_KG:
+                if weight is not None and (weight < 0 or weight > MAX_WEIGHT_KG):
                     raise ValidationError(f"Weight must be between 0 and {MAX_WEIGHT_KG:g} kg.")
                 sets.append(WorkoutSet(
                     exercise_id=exercise_id, set_number=number,
-                    weight_kg=float(weight), reps=reps,
+                    weight_kg=float(weight) if weight is not None else None, reps=reps,
                 ))
-        if not sets:
-            raise ValidationError("Add at least one exercise with at least one set.")
         return sets
 
     def _check_muscles(self, session, muscle_ids: list[int] | None) -> list[int]:
@@ -471,19 +525,25 @@ class WorkoutService:
         if q.first():
             raise ValidationError("You already have a tracked training for this day.")
 
+    @staticmethod
+    def _require_content(sets: list[WorkoutSet], muscle_ids: list[int]) -> None:
+        if not sets and not muscle_ids:
+            raise ValidationError("Choose at least one muscle group or one exercise.")
+
     def log_workout(
         self,
         user_id: int,
         workout_date: date,
         notes: str | None,
-        entries: list[dict[str, Any]],
+        entries: list[dict[str, Any]] | None = None,
         muscle_ids: list[int] | None = None,
     ) -> int:
         """Create a workout session with its sets. Returns the new id."""
         notes = self._check_workout_input(workout_date, notes)
         with get_session() as session:
-            sets = self._build_sets(session, user_id, entries)
+            sets = self._build_sets(session, user_id, entries or [])
             muscle_ids = self._check_muscles(session, muscle_ids)
+            self._require_content(sets, muscle_ids)
             self._check_one_per_day(session, user_id, workout_date)
 
             ws = WorkoutSession(user_id=user_id, workout_date=workout_date, notes=notes)
@@ -499,15 +559,16 @@ class WorkoutService:
         user_id: int,
         workout_date: date,
         notes: str | None,
-        entries: list[dict[str, Any]],
+        entries: list[dict[str, Any]] | None = None,
         muscle_ids: list[int] | None = None,
     ) -> None:
         """Update date, notes, muscles and replace all sets of one of the user's workouts."""
         notes = self._check_workout_input(workout_date, notes)
         with get_session() as session:
             ws = self._own_session(session, session_id, user_id)
-            sets = self._build_sets(session, user_id, entries)
+            sets = self._build_sets(session, user_id, entries or [])
             muscle_ids = self._check_muscles(session, muscle_ids)
+            self._require_content(sets, muscle_ids)
             self._check_one_per_day(session, user_id, workout_date, exclude_id=session_id)
 
             ws.workout_date = workout_date
@@ -536,22 +597,36 @@ class WorkoutService:
     def _workout_to_dict(ws: WorkoutSession) -> dict[str, Any]:
         entries: dict[int, dict[str, Any]] = {}
         volume = 0.0
+        set_count = 0
         for s in ws.sets:
             entry = entries.setdefault(
                 s.exercise_id,
                 {"exercise_id": s.exercise_id, "exercise_name": s.exercise.name, "sets": []},
             )
+            if s.reps is None and s.weight_kg is None:
+                continue  # exercise without details
             entry["sets"].append({"set_number": s.set_number, "weight_kg": s.weight_kg, "reps": s.reps})
-            volume += s.weight_kg * s.reps
-        muscles = sorted((sm.muscle for sm in ws.session_muscles), key=lambda m: m.id)
+            set_count += 1
+            if s.reps and s.weight_kg:
+                volume += s.weight_kg * s.reps
+
+        selected = sorted((sm.muscle for sm in ws.session_muscles), key=lambda m: m.id)
+        # Muscles for the heatmap: ticked muscle groups + muscle groups of the exercises.
+        trained = {m.id: m for m in selected}
+        for s in ws.sets:
+            if s.exercise.muscle is not None:
+                trained.setdefault(s.exercise.muscle.id, s.exercise.muscle)
+        trained_sorted = [trained[k] for k in sorted(trained)]
         return {
             "id": ws.id,
             "workout_date": ws.workout_date,
             "notes": ws.notes,
-            "muscle_ids": [m.id for m in muscles],
-            "muscle_names": [m.name for m in muscles],
+            "muscle_ids": [m.id for m in selected],
+            "muscle_names": [m.name for m in selected],
+            "trained_muscles": [m.name for m in trained_sorted],
+            "trained_muscle_keys": [m.svg_key for m in trained_sorted],
             "entries": list(entries.values()),
-            "set_count": len(ws.sets),
+            "set_count": set_count,
             "total_volume_kg": round(volume, 1),
         }
 
@@ -559,13 +634,47 @@ class WorkoutService:
         with get_session() as session:
             return self._workout_to_dict(self._own_session(session, session_id, user_id))
 
-    def list_workouts(self, user_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    def list_workouts(
+        self,
+        user_id: int,
+        limit: int = 50,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
         with get_session() as session:
-            sessions = (
-                session.query(WorkoutSession)
-                .filter(WorkoutSession.user_id == user_id)
-                .order_by(WorkoutSession.workout_date.desc(), WorkoutSession.id.desc())
-                .limit(limit)
-                .all()
-            )
+            q = session.query(WorkoutSession).filter(WorkoutSession.user_id == user_id)
+            if start_date is not None:
+                q = q.filter(WorkoutSession.workout_date >= start_date)
+            if end_date is not None:
+                q = q.filter(WorkoutSession.workout_date <= end_date)
+            sessions = q.order_by(WorkoutSession.workout_date.desc(), WorkoutSession.id.desc()).limit(limit).all()
             return [self._workout_to_dict(ws) for ws in sessions]
+
+    def week_overview(self, user_id: int, week_offset: int = 0) -> dict[str, Any]:
+        """
+        Workouts of one week (Monday-Sunday) and how often each muscle group was
+        trained. week_offset 0 = this week, 1 = last week, ...
+        level: 0 = not trained, 1 = once, 2 = twice, 3 = three times or more.
+        """
+        if week_offset < 0:
+            raise ValidationError("Future weeks are not available.")
+        week_start, week_end = week_range(date.today() - timedelta(weeks=week_offset))
+        workouts = self.list_workouts(user_id, limit=100, start_date=week_start, end_date=week_end)
+        workouts.reverse()  # Monday first
+
+        counts: dict[str, int] = {}
+        for w in workouts:
+            for key in w["trained_muscle_keys"]:
+                counts[key] = counts.get(key, 0) + 1
+        muscles = [
+            {**m, "count": counts.get(m["svg_key"], 0), "level": min(counts.get(m["svg_key"], 0), 3)}
+            for m in self.list_muscles()
+        ]
+        return {
+            "week_offset": week_offset,
+            "week_start": week_start,
+            "week_end": week_end,
+            "workouts": workouts,
+            "muscles": muscles,
+            "levels": {m["svg_key"]: m["level"] for m in muscles},
+        }

@@ -5,7 +5,7 @@
   <div class="col-12 col-sm-8 col-md-6 col-lg-4">
     <h1 class="h3 mb-3">Create an account</h1>
     {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-    <form method="post" action="/register" class="card card-body shadow-sm">
+    <form method="post" action="/register" class="card card-body">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="mb-3">
         <label for="username" class="form-label">Username</label>
@@ -13,11 +13,11 @@
       </div>
       <div class="mb-3">
         <label for="password" class="form-label">Password</label>
-        <input id="password" name="password" type="password" class="form-control" minlength="4" autocomplete="new-password" required>
+        {% with id="password", autocomplete="new-password", minlength=4 %}{% include "_password.html" %}{% endwith %}
       </div>
       <div class="mb-3">
         <label for="password_repeat" class="form-label">Repeat password</label>
-        <input id="password_repeat" name="password_repeat" type="password" class="form-control" autocomplete="new-password" required>
+        {% with id="password_repeat", autocomplete="new-password", minlength=4 %}{% include "_password.html" %}{% endwith %}
       </div>
       <button class="btn btn-primary w-100" type="submit">Register</button>
     </form>
