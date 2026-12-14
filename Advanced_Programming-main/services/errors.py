@@ -1,7 +1,7 @@
 """Service-level errors.
 
-Both subclass ValueError, so older callers (NiceGUI pages) that catch
-ValueError keep working. The web pages and the REST API map them to
+Both subclass ValueError, so callers that catch ValueError
+keep working. The web pages and the REST API map them to
 HTTP status codes without comparing message strings.
 """
 
