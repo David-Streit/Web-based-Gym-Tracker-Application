@@ -131,7 +131,7 @@ class WeightService:
 
     def summary(self, user_id: int) -> dict[str, Any]:
         """
-        Everything the bodyweight tracker shows (same numbers as the NiceGUI page):
+        Everything the bodyweight tracker shows:
         current = latest entry, start = first entry, goal, text to the goal,
         progress (0..1) from start towards the goal, and the history with the
         distance to the goal per entry. Used by the web page and the REST API.

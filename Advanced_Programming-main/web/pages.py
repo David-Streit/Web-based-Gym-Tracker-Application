@@ -444,7 +444,7 @@ def exercise_delete(request: Request, exercise_id: int, ctx: Lifter, csrf: Annot
 
 
 # --------------------------------------------------------------------------
-# Bodyweight tracker (separate from workouts, same page as the NiceGUI version)
+# Bodyweight tracker (separate from workouts)
 # --------------------------------------------------------------------------
 def _parse_kg(value: str) -> float:
     try:
