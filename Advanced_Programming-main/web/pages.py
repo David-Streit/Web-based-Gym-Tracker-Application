@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -22,9 +23,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from services.admin_service import AdminService
 from services.auth_service import AuthService
 from services.errors import NotFoundError, ValidationError
-from services.permissions import LOG_WORKOUTS, TRACK_BODYWEIGHT, Principal, principal_for
+from services.permissions import LOG_WORKOUTS, MANAGE_USERS, TRACK_BODYWEIGHT, Principal, principal_for
 from services.weight_service import WeightService
 from services.workout_service import WorkoutService
 from web.sessions import (
@@ -41,6 +43,7 @@ router = APIRouter(include_in_schema=False)
 auth_service = AuthService()
 workout_service = WorkoutService()
 weight_service = WeightService()
+admin_service = AdminService(workout_service, weight_service)
 
 SET_ROWS = 8  # empty set rows shown on the "log workout" form
 
@@ -96,9 +99,17 @@ def can_track_bodyweight(ctx: Annotated[BrowserContext, Depends(browser_user)]) 
     return ctx
 
 
+def can_manage_users(ctx: Annotated[BrowserContext, Depends(browser_user)]) -> BrowserContext:
+    """Admin area: the role comes from the database, checked before AdminService is called."""
+    if MANAGE_USERS not in ctx.user.permissions:
+        raise HTTPException(status_code=403, detail="Only admins can open the admin area.")
+    return ctx
+
+
 SignedIn = Annotated[BrowserContext, Depends(browser_user)]
 Lifter = Annotated[BrowserContext, Depends(can_log_workouts)]
 WeightTracker = Annotated[BrowserContext, Depends(can_track_bodyweight)]
+Admin = Annotated[BrowserContext, Depends(can_manage_users)]
 
 
 def check_csrf(session: Session, token: str | None) -> None:
@@ -144,6 +155,8 @@ def home(request: Request):
         return redirect("/login")
     if LOG_WORKOUTS in user.permissions:
         return redirect("/workouts")
+    if MANAGE_USERS in user.permissions:
+        return redirect("/admin")
     return render(request, "home.html", session=session, user=user)
 
 
@@ -602,6 +615,110 @@ def pr_delete(pr_id: int, ctx: Lifter, csrf: Annotated[str, Form()] = ""):
         raise HTTPException(status_code=404, detail="Personal record not found.")
     ctx.session.flashes.append(("success", "PR deleted."))
     return redirect("/prs")
+
+
+# --------------------------------------------------------------------------
+# Admin area. Admins look up normal users and correct or delete their
+# entries. Every route checks the role first (Admin dependency -> 403), then
+# calls AdminService, which checks the role again and reuses WorkoutService /
+# WeightService with the target user's id, so ownership rules still apply.
+# --------------------------------------------------------------------------
+def _admin_target(ctx: BrowserContext, username: str) -> dict[str, Any]:
+    try:
+        return admin_service.get_user(ctx.user.id, username)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Only admins can open the admin area.")
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+
+def _admin_user_page(request: Request, ctx: BrowserContext, username: str, *,
+                     goal_value: str | None = None, error: str | None = None, status_code: int = 200):
+    data = admin_service.get_user_entries(ctx.user.id, username)
+    goal = data["weight_goal"]
+    pr_rows = [
+        {"exercise": name, **record}
+        for name, records in data["personal_records"].items()
+        for record in records
+    ]
+    pr_rows.sort(key=lambda r: r["date"], reverse=True)
+    return render(request, "admin_user.html", {
+        "target": data["user"],
+        "workouts": data["workout_details"],
+        "exercises": data["exercises"],
+        "prs": pr_rows,
+        "weights": data["weight_entries"],
+        "goal_value": goal_value if goal_value is not None else ("" if goal is None else f"{goal:g}"),
+        "error": error,
+    }, session=ctx.session, user=ctx.user, status_code=status_code)
+
+
+def _admin_delete(ctx: BrowserContext, username: str, csrf: str, action, what: str) -> RedirectResponse:
+    check_csrf(ctx.session, csrf)
+    target = _admin_target(ctx, username)
+    try:
+        action(ctx.user.id, target["id"])
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail=f"{what} not found.")
+    except ValidationError as error:
+        ctx.session.flashes.append(("danger", str(error)))
+        return redirect(f"/admin/users/{quote(target['username'], safe='')}")
+    ctx.session.flashes.append(("success", f"{what} of {target['username']} deleted."))
+    return redirect(f"/admin/users/{quote(target['username'], safe='')}")
+
+
+@router.get("/admin")
+def admin_users(request: Request, ctx: Admin, q: str = ""):
+    users = admin_service.search_users(ctx.user.id, q)
+    return render(request, "admin_users.html", {"users": users, "q": q}, session=ctx.session, user=ctx.user)
+
+
+@router.get("/admin/users/{username}")
+def admin_user(request: Request, username: str, ctx: Admin):
+    target = _admin_target(ctx, username)
+    return _admin_user_page(request, ctx, target["username"])
+
+
+@router.post("/admin/users/{username}/workouts/{workout_id}/delete")
+def admin_workout_delete(username: str, workout_id: int, ctx: Admin, csrf: Annotated[str, Form()] = ""):
+    return _admin_delete(ctx, username, csrf,
+                         lambda admin_id, user_id: admin_service.delete_workout(admin_id, user_id, workout_id),
+                         "Workout")
+
+
+@router.post("/admin/users/{username}/prs/{pr_id}/delete")
+def admin_pr_delete(username: str, pr_id: int, ctx: Admin, csrf: Annotated[str, Form()] = ""):
+    return _admin_delete(ctx, username, csrf,
+                         lambda admin_id, user_id: admin_service.delete_pr(admin_id, user_id, pr_id),
+                         "Personal record")
+
+
+@router.post("/admin/users/{username}/bodyweight/{entry_id}/delete")
+def admin_weight_delete(username: str, entry_id: int, ctx: Admin, csrf: Annotated[str, Form()] = ""):
+    return _admin_delete(ctx, username, csrf,
+                         lambda admin_id, user_id: admin_service.delete_weight_entry(admin_id, user_id, entry_id),
+                         "Bodyweight entry")
+
+
+@router.post("/admin/users/{username}/exercises/{exercise_id}/delete")
+def admin_exercise_delete(username: str, exercise_id: int, ctx: Admin, csrf: Annotated[str, Form()] = ""):
+    return _admin_delete(ctx, username, csrf,
+                         lambda admin_id, user_id: admin_service.delete_exercise(admin_id, user_id, exercise_id),
+                         "Exercise")
+
+
+@router.post("/admin/users/{username}/goal")
+def admin_goal(request: Request, username: str, ctx: Admin,
+               goal_kg: Annotated[str, Form()] = "", csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    target = _admin_target(ctx, username)
+    try:
+        admin_service.set_weight_goal(ctx.user.id, target["id"], _parse_kg(goal_kg))
+    except ValueError as error:
+        return _admin_user_page(request, ctx, target["username"], goal_value=goal_kg,
+                                error=str(error), status_code=400)
+    ctx.session.flashes.append(("success", f"Weight goal of {target['username']} saved."))
+    return redirect(f"/admin/users/{quote(target['username'], safe='')}")
 
 
 # --------------------------------------------------------------------------

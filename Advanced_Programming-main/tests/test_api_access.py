@@ -7,6 +7,7 @@ forgets to put it here, so a new endpoint can never skip these checks.
 
     no / invalid token          -> 401
     admin on personal data      -> 403
+    normal user on admin routes -> 403
     another user's id / unknown -> 404 (we never reveal that it exists)
     wrong types, missing fields -> 422 (Pydantic, before the route runs)
     broken business rule        -> 400 (ValidationError from the service)
@@ -69,7 +70,13 @@ ANY_ACCOUNT = [
     ("GET", "/api/muscles"),
 ]
 
-PROTECTED = USER_ONLY + ANY_ACCOUNT
+# Admin area: 401 without token, 403 for normal users (tests/test_admin_area.py covers 2xx/404).
+ADMIN_ONLY = [
+    ("GET", "/api/admin/users"),
+    ("DELETE", "/api/admin/users/{username}/workouts/{workout_id}"),
+]
+
+PROTECTED = USER_ONLY + ANY_ACCOUNT + ADMIN_ONLY
 
 # A valid body for every endpoint that needs one, so a 401/403 can only come
 # from the auth check and not from a broken request.
@@ -141,6 +148,12 @@ def test_401_with_wrong_password(client, alice):
 def test_403_for_admin(client, method, path):
     admin = api_headers(client, "admin", "admin123")
     assert call(client, method, path, headers=admin).status_code == 403
+
+
+@pytest.mark.parametrize("method,path", ADMIN_ONLY, ids=names(ADMIN_ONLY))
+def test_403_for_normal_user_on_admin_routes(client, alice, method, path):
+    h = api_headers(client, "alice", "alice-pw")
+    assert call(client, method, path, headers=h).status_code == 403
 
 
 def test_admin_may_read_muscles(client):

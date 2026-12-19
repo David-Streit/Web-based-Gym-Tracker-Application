@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
-from services.permissions import LOG_WORKOUTS, Principal, principal_for
+from services.permissions import LOG_WORKOUTS, MANAGE_USERS, Principal, principal_for
 from web.sessions import api_tokens
 
 # tokenUrl makes the "Authorize" button in Swagger (/docs) work.
@@ -38,5 +38,15 @@ def current_user_id(principal: Annotated[Principal, Depends(current_principal)])
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin accounts cannot track workouts",
+        )
+    return principal.id
+
+
+def current_admin_id(principal: Annotated[Principal, Depends(current_principal)]) -> int:
+    """Signed-in admin. Normal users get 403 before AdminService is called."""
+    if MANAGE_USERS not in principal.permissions:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin rights required",
         )
     return principal.id

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Admin · Gym Tracker{% endblock %}
+{% block content %}
+<h1 class="h3 mb-1">Admin</h1>
+<p class="text-body-secondary mb-3">Find a user and manage their entries. Admin accounts are not listed.</p>
+
+<form method="get" action="/admin" class="card card-body mb-4" role="search">
+  <label for="q" class="form-label small">Search username</label>
+  <div class="input-group">
+    <input id="q" name="q" type="search" class="form-control" placeholder="e.g. max" value="{{ q }}" autofocus>
+    <button class="btn btn-primary" type="submit">Search</button>
+    {% if q %}<a class="btn btn-outline-secondary" href="/admin">Clear</a>{% endif %}
+  </div>
+</form>
+
+{% if users %}
+<div class="card table-responsive">
+  <table class="table mb-0 align-middle">
+    <thead><tr><th class="ps-3">Username</th><th>Workouts</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td class="ps-3">{{ u.username }}</td>
+        <td>{{ u.workout_count }}</td>
+        <td class="text-end pe-3">
+          <a class="btn btn-sm btn-outline-primary" href="/admin/users/{{ u.username|urlencode }}"
+             aria-label="Manage {{ u.username }}">Manage</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary">{% if q %}No users match "{{ q }}".{% else %}No users registered yet.{% endif %}</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ target.username }} · Admin · Gym Tracker{% endblock %}
+{% block content %}
+{% set base = "/admin/users/" ~ (target.username|urlencode) %}
+{% macro delete_button(action, label) -%}
+<form method="post" action="{{ action }}" class="d-inline" onsubmit="return confirm('Delete this entry?');">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="{{ label }}">Delete</button>
+</form>
+{%- endmacro %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb small">
+    <li class="breadcrumb-item"><a href="/admin">Admin</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ target.username }}</li>
+  </ol>
+</nav>
+<h1 class="h3 mb-3">{{ target.username }}</h1>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-6">
+    <h2 class="h5">Workouts <span class="badge text-bg-secondary">{{ workouts|length }}</span></h2>
+    {% if workouts %}
+    <div class="card table-responsive">
+      <table class="table mb-0 align-middle">
+        <thead><tr><th class="ps-3">Date</th><th>Trained</th><th>Notes</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        {% for w in workouts %}
+          <tr>
+            <td class="ps-3 text-nowrap">{{ w.workout_date.strftime("%d.%m.%Y") }}</td>
+            <td>{{ w.trained_muscles|join(", ") or "–" }}<div class="small text-body-secondary">{{ w.entries|map(attribute="exercise_name")|join(", ") }}{% if w.set_count %} · {{ w.set_count }} set{{ "s" if w.set_count != 1 }}{% endif %}</div></td>
+            <td class="text-truncate" style="max-width: 12rem;">{{ w.notes or "" }}</td>
+            <td class="text-end pe-3">{{ delete_button(base ~ "/workouts/" ~ w.id ~ "/delete", "Delete workout of " ~ w.workout_date.strftime("%d.%m.%Y")) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="text-body-secondary">No workouts.</p>{% endif %}
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <h2 class="h5">Personal records <span class="badge text-bg-secondary">{{ prs|length }}</span></h2>
+    {% if prs %}
+    <div class="card table-responsive">
+      <table class="table mb-0 align-middle">
+        <thead><tr><th class="ps-3">Date</th><th>Exercise</th><th>Weight</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        {% for pr in prs %}
+          <tr>
+            <td class="ps-3 text-nowrap">{{ pr.date.strftime("%d.%m.%Y") }}</td>
+            <td>{{ pr.exercise }}</td>
+            <td class="text-nowrap">{{ "%g"|format(pr.weight_kg) }} kg</td>
+            <td class="text-end pe-3">{{ delete_button(base ~ "/prs/" ~ pr.id ~ "/delete", "Delete " ~ pr.exercise ~ " PR") }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="text-body-secondary">No personal records.</p>{% endif %}
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <h2 class="h5">Bodyweight</h2>
+    <form method="post" action="{{ base }}/goal" class="card card-body mb-3">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+      <label for="goal_kg" class="form-label small">Weight goal (kg)</label>
+      <div class="input-group">
+        <input id="goal_kg" name="goal_kg" type="text" inputmode="decimal" class="form-control"
+               placeholder="e.g. 75" value="{{ goal_value }}" required>
+        <button class="btn btn-primary" type="submit">Save goal</button>
+      </div>
+    </form>
+    {% if weights %}
+    <div class="card table-responsive">
+      <table class="table mb-0 align-middle">
+        <thead><tr><th class="ps-3">Date</th><th>Weight</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        {% for e in weights %}
+          <tr>
+            <td class="ps-3 text-nowrap">{{ e.date.strftime("%d.%m.%Y") }}</td>
+            <td>{{ "%g"|format(e.weight_kg) }} kg</td>
+            <td class="text-end pe-3">{{ delete_button(base ~ "/bodyweight/" ~ e.id ~ "/delete", "Delete bodyweight entry of " ~ e.date.strftime("%d.%m.%Y")) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="text-body-secondary">No bodyweight entries.</p>{% endif %}
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <h2 class="h5">Custom exercises <span class="badge text-bg-secondary">{{ exercises|length }}</span></h2>
+    {% if exercises %}
+    <ul class="list-group">
+      {% for ex in exercises %}
+      <li class="list-group-item d-flex justify-content-between align-items-center">
+        {{ ex.name }}
+        {{ delete_button(base ~ "/exercises/" ~ ex.id ~ "/delete", "Delete exercise " ~ ex.name) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="text-body-secondary">No custom exercises (built-in ones are shared).</p>{% endif %}
+  </div>
+</div>
+{% endblock %}
