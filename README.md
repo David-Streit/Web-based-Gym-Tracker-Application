@@ -237,6 +237,7 @@ web/pages.py  (Jinja2 page routes)        api/routes/*.py  (JSON REST routes)
 | Workouts | Weekly overview: the week's workouts (date, number of sets, exercises, muscle groups), arrows to move between weeks, and a muscle heatmap (green = trained once that week, yellow = twice, red = three times or more) | [desktop](docs/screenshots/weekly-overview.png), [mobile](docs/screenshots/weekly-overview-mobile.png) |
 | Log workout | Date, notes, muscle groups, and rows of exercise + weight + reps. Everything is optional except: at least one muscle group or one exercise. View, edit and delete a workout afterwards | [form](docs/screenshots/log-workout.png) |
 | Exercises | About 55 built-in exercises grouped by muscle group plus own exercises (optional muscle group). Both can be deleted from the own list | – |
+| Personal records | Save a PR (exercise from the own list, weight, date), best PR per exercise as cards, full history newest first; edit weight and date, delete | [desktop](docs/screenshots/personal-records.png), [mobile](docs/screenshots/personal-records-mobile.png) |
 | Bodyweight tracker | Daily weight entries, goal weight, current / goal / remaining, progress bar and history | [page](docs/screenshots/bodyweight.png) |
 | Login / Register | Account creation, sign in, sign out; eye button to show the typed password | – |
 
@@ -270,6 +271,10 @@ The OpenAPI contract is generated from the implementation and served at `/docs` 
 | `POST /api/bodyweight/entries` | Add an entry (`entry_date`, `weight_kg`); same date replaces it | 201 | 400, 422 |
 | `GET` / `PUT` / `DELETE /api/bodyweight/entries/{id}` | Read, change or delete one entry | 200 / 200 / 204 | 404 |
 | `PUT /api/bodyweight/goal` | Set the goal weight | 200 | 422 |
+| `GET /api/prs` | All own personal records, newest first | 200 | 401, 403 |
+| `GET /api/prs/best` | Best (heaviest) PR per exercise | 200 | 401, 403 |
+| `POST /api/prs` | Save a PR (`exercise`, `weight_kg`, `recorded_date`) | 201 | 400 rule broken, 422 invalid field |
+| `GET` / `PUT` / `DELETE /api/prs/{id}` | Read one PR, change its `weight_kg` and `recorded_date`, or delete it | 200 / 200 / 204 | 400, 404 (missing or another user's), 422 |
 | `GET /api/muscles` | All muscle groups (`id`, `name`, `svg_key`); reference data, admins may read it too | 200 | 401 |
 | `GET /api/overview/week?offset=0` | One week Monday-Sunday: its workouts and per muscle group `count` and heatmap `level` (0 = not trained, 1 = once, 2 = twice, 3 = three or more). `offset` 0 = this week, 1 = last week, ... Same data as the `/workouts` page | 200 | 400 (negative offset), 401, 403, 422 (offset not a number) |
 | `GET /api/health` | Health check | 200 | – |
@@ -282,6 +287,7 @@ The OpenAPI contract is generated from the implementation and served at `/docs` 
 - A workout needs at least one muscle group or one exercise. Sets, weight and reps are optional; if given, reps are 1-1000 and weight 0-1000 kg.
 - Only own or built-in (not hidden) exercises can be used. An own exercise that is used in a logged workout cannot be deleted; a built-in one is only hidden.
 - Bodyweight entries: 0-500 kg, not in the future, one per day.
+- Personal records: exercise name required (max 100 characters), weight 0-1000 kg, not in the future. Several PRs per exercise are allowed; the heaviest is shown as the best.
 - Users can only read, change and delete their own data; another user's id answers like a missing one (404).
 
 **Trace of one operation** (Milestone 2 / 3 prompt): *log a workout*
@@ -314,7 +320,7 @@ Not done yet: rate limiting of login attempts, persistent session storage, HTTPS
 
 ## 4. What we checked
 
-**Automated tests:** `python -m pytest` → **187 passed** (13 December 2026). The web and API security cases are in [`tests/test_web_and_api_security.py`](Advanced_Programming-main/tests/test_web_and_api_security.py); older unit, database and integration tests from Advanced Programming still pass.
+**Automated tests:** `python -m pytest` → **218 passed** (14 December 2026). The web and API security cases are in [`tests/test_web_and_api_security.py`](Advanced_Programming-main/tests/test_web_and_api_security.py); older unit, database and integration tests from Advanced Programming still pass. The personal records tracker (page, API, ownership, CSRF, validation, best PR per exercise) is covered in [`tests/test_personal_records.py`](Advanced_Programming-main/tests/test_personal_records.py).
 
 **Systematic access tests:** [`tests/test_api_access.py`](Advanced_Programming-main/tests/test_api_access.py) checks **every** REST endpoint from one list with `pytest.mark.parametrize`: 401 without a token and with an invalid token, 403 for the admin, 404 for another user's id and for an unknown id (the other user's data stays unchanged), 422 for invalid input and 400 for broken business rules. A further test compares the list with the endpoints in the OpenAPI schema, so a new endpoint fails the suite until it is added to the checks. [`tests/test_web_access.py`](Advanced_Programming-main/tests/test_web_access.py) does the same for the pages: signed out → redirect to `/login`, admin → 403 on the tracking pages, every form post without or with a wrong CSRF token → 403 and nothing saved.
 
@@ -335,7 +341,7 @@ Not done yet: rate limiting of login attempts, persistent session storage, HTTPS
 ## 5. Progress and questions for coaching
 
 - **Changed since Milestone 1:** frontend decided (Jinja2 server-rendered pages instead of NiceGUI); sets/weight/reps stored per workout; login with server-side sessions, CSRF and roles; REST API with bearer tokens; built-in exercise catalog; muscle groups can come from exercises *or* be ticked; sets, weight and reps became optional (feedback from our own testing); bodyweight tracker moved to the web app.
-- **Working now:** the full "log a workout" journey on desktop and phone (log, view, edit, delete, weekly overview with heatmap), exercises, bodyweight tracker; REST API with CRUD on workouts, plus the muscle-group list and the weekly overview; 187 automated tests.
+- **Working now:** the full "log a workout" journey on desktop and phone (log, view, edit, delete, weekly overview with heatmap), exercises, bodyweight tracker; REST API with CRUD on workouts, plus the muscle-group list and the weekly overview; personal records tracker (page and API); 218 automated tests.
 - **Outstanding:**
   - Personal records (PR tracker) and the admin pages exist only in the old NiceGUI interface.
   - "Add set" button that copies the previous row (the form currently has 8 fixed rows).
@@ -380,7 +386,7 @@ The assessment asks for documented individual contributions. Commit counts do no
 | Member | Main contributions | Can explain |
 |---|---|---|
 | David Streit | [to be filled in] | [parts of the code] |
-| Benno Busche | [to be filled in] | [parts of the code] |
+| Benno Busche | Personal records tracker in the web app and REST API: service validation and errors (`services/workout_service.py`, PR section), `api/routes/personal_records.py`, `api/schemas/personal_records.py`, `/prs` pages in `web/pages.py`, `web/templates/prs.html` and `pr_edit.html`, tests in `tests/test_personal_records.py` | How `POST /prs` travels from the form through CSRF check and `WorkoutService.save_pr` to the database and back (PRG); why another user's PR answers 404 and not 403; what the CSRF token protects against |
 | Tim Freyvogel | REST endpoints for the muscle-group list and the weekly overview (`api/routes/overview.py`, `api/schemas/overview.py`); systematic access and error test suites for API and web (`tests/test_api_access.py`, `tests/test_web_access.py`) | 401 vs 403 vs 404 and why another user's data answers 404; how a bearer token gets from `/api/auth/token` to `current_principal`; table-driven tests with `parametrize` |
 | Georg von dem Bussche | [to be filled in] | [parts of the code] |
 

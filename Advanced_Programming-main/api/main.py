@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from db.engine import init_db
-from api.routes import auth, bodyweight, exercises, overview, workouts
+from api.routes import auth, bodyweight, exercises, overview, personal_records, workouts
 from web.pages import install_pages
 
 
@@ -35,6 +35,7 @@ app.include_router(auth.router)
 app.include_router(workouts.router)
 app.include_router(exercises.router)
 app.include_router(bodyweight.router)
+app.include_router(personal_records.router)
 app.include_router(overview.muscles_router)
 app.include_router(overview.overview_router)
 

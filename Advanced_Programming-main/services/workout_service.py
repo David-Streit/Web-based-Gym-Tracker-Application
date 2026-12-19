@@ -340,13 +340,43 @@ class WorkoutService:
             result.sort(key=lambda e: (order.get(e["muscle_name"], 99), e["name"].lower()))
             return result
 
-#Personal Records
-    def save_pr(self, user_id: int, exercise_name: str, weight_kg: float, recorded_date: date) -> None:
-        if weight_kg <= 0:
-            raise ValueError("Weight must be greater than zero.")
+    # ------------------------------------------------------------------
+    # Personal records (PRs). Used by the web page (/prs), the REST API
+    # (/api/prs) and AdminService. Every query filters by user_id, so another
+    # user's PR behaves exactly like a missing one (NotFoundError -> 404).
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _check_pr_input(weight_kg: float, recorded_date: date) -> None:
+        if weight_kg <= 0 or weight_kg > MAX_WEIGHT_KG:
+            raise ValidationError(f"Weight must be between 0 and {MAX_WEIGHT_KG:g} kg.")
         if recorded_date > date.today():
-            raise ValueError("PR date cannot be in the future.")
+            raise ValidationError("PR date cannot be in the future.")
+
+    @staticmethod
+    def _pr_to_dict(pr) -> dict[str, Any]:
+        return {"id": pr.id, "exercise": pr.exercise_name, "weight_kg": pr.weight_kg, "date": pr.recorded_date}
+
+    @staticmethod
+    def _own_pr(session, pr_id: int, user_id: int):
         from models.personal_record import PersonalRecord
+        pr = (
+            session.query(PersonalRecord)
+            .filter(PersonalRecord.id == pr_id, PersonalRecord.user_id == user_id)
+            .first()
+        )
+        if pr is None:
+            raise NotFoundError("Personal record not found.")
+        return pr
+
+    def save_pr(self, user_id: int, exercise_name: str, weight_kg: float, recorded_date: date) -> int:
+        """Store a new PR and return its id."""
+        from models.personal_record import PersonalRecord
+        exercise_name = (exercise_name or "").strip()
+        if not exercise_name:
+            raise ValidationError("Exercise name cannot be empty.")
+        if len(exercise_name) > 100:
+            raise ValidationError("Exercise name must be at most 100 characters.")
+        self._check_pr_input(weight_kg, recorded_date)
         with get_session() as session:
             pr = PersonalRecord(
                 user_id=user_id,
@@ -356,8 +386,23 @@ class WorkoutService:
             )
             session.add(pr)
             session.commit()
+            session.refresh(pr)
+            return pr.id
+
+    def list_prs(self, user_id: int) -> list[dict[str, Any]]:
+        """All PRs of the user, newest first."""
+        from models.personal_record import PersonalRecord
+        with get_session() as session:
+            records = (
+                session.query(PersonalRecord)
+                .filter(PersonalRecord.user_id == user_id)
+                .order_by(PersonalRecord.recorded_date.desc(), PersonalRecord.id.desc())
+                .all()
+            )
+            return [self._pr_to_dict(r) for r in records]
 
     def get_best_prs(self, user_id: int) -> list[dict]:
+        """The heaviest PR per exercise (on a tie: the most recent one)."""
         from models.personal_record import PersonalRecord
         with get_session() as session:
             records = (
@@ -373,14 +418,9 @@ class WorkoutService:
             seen = {}
             for r in records:
                 if r.exercise_name not in seen:
-                    seen[r.exercise_name] = {
-                        "id": r.id,
-                        "exercise": r.exercise_name,
-                        "weight_kg": r.weight_kg,
-                        "date": r.recorded_date,
-                    }
+                    seen[r.exercise_name] = self._pr_to_dict(r)
             return list(seen.values())
-        
+
     def get_all_prs_by_exercise(self, user_id: int) -> dict[str, list[dict]]:
         from models.personal_record import PersonalRecord
         with get_session() as session:
@@ -403,60 +443,20 @@ class WorkoutService:
             return grouped
 
     def get_pr_by_id(self, pr_id: int, user_id: int) -> dict:
-        from models.personal_record import PersonalRecord
         with get_session() as session:
-            pr = (
-                session.query(PersonalRecord)
-                .filter(
-                    PersonalRecord.id == pr_id,
-                    PersonalRecord.user_id == user_id,
-                )
-                .first()
-            )
-            if pr is None:
-                raise ValueError("Personal record not found.")
-            return {
-                "id": pr.id,
-                "exercise": pr.exercise_name,
-                "weight_kg": pr.weight_kg,
-                "date": pr.recorded_date,
-            }
+            return self._pr_to_dict(self._own_pr(session, pr_id, user_id))
 
     def update_pr(self, pr_id: int, user_id: int, weight_kg: float, recorded_date: date) -> None:
-        if weight_kg <= 0:
-            raise ValueError("Weight must be greater than zero.")
-        if recorded_date > date.today():
-            raise ValueError("PR date cannot be in the future.")
+        self._check_pr_input(weight_kg, recorded_date)
         with get_session() as session:
-            from models.personal_record import PersonalRecord
-            pr = (
-                session.query(PersonalRecord)
-                .filter(
-                    PersonalRecord.id == pr_id,
-                    PersonalRecord.user_id == user_id,
-                )
-                .first()
-            )
-            if pr is None:
-                raise ValueError("Personal record not found.")
+            pr = self._own_pr(session, pr_id, user_id)
             pr.weight_kg = weight_kg
             pr.recorded_date = recorded_date
             session.commit()
 
     def delete_pr(self, pr_id: int, user_id: int) -> None:
         with get_session() as session:
-            from models.personal_record import PersonalRecord
-            pr = (
-                session.query(PersonalRecord)
-                .filter(
-                    PersonalRecord.id == pr_id,
-                    PersonalRecord.user_id == user_id,
-                )
-                .first()
-            )
-            if pr is None:
-                raise ValueError("Personal record not found.")
-            session.delete(pr)
+            session.delete(self._own_pr(session, pr_id, user_id))
             session.commit()
 
     # ------------------------------------------------------------------

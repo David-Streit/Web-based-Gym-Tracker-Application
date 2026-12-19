@@ -55,6 +55,12 @@ USER_ONLY = [
     ("PUT", "/api/bodyweight/entries/{entry_id}"),
     ("DELETE", "/api/bodyweight/entries/{entry_id}"),
     ("PUT", "/api/bodyweight/goal"),
+    ("GET", "/api/prs"),
+    ("GET", "/api/prs/best"),
+    ("POST", "/api/prs"),
+    ("GET", "/api/prs/{pr_id}"),
+    ("PUT", "/api/prs/{pr_id}"),
+    ("DELETE", "/api/prs/{pr_id}"),
     ("GET", "/api/overview/week"),
 ]
 
@@ -74,6 +80,8 @@ BODIES = {
     ("POST", "/api/bodyweight/entries"): {"entry_date": TODAY, "weight_kg": 80},
     ("PUT", "/api/bodyweight/entries/{entry_id}"): {"entry_date": TODAY, "weight_kg": 80},
     ("PUT", "/api/bodyweight/goal"): {"goal_kg": 75},
+    ("POST", "/api/prs"): {"exercise": "Bench press", "weight_kg": 80, "recorded_date": TODAY},
+    ("PUT", "/api/prs/{pr_id}"): {"weight_kg": 80, "recorded_date": TODAY},
 }
 
 

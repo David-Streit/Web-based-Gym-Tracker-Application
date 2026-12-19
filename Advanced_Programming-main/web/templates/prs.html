@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Personal records · Gym Tracker{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Personal records</h1>
+
+<form method="post" action="/prs" class="card card-body mb-4">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 class="h6">New PR</h2>
+  {% if error %}<div class="alert alert-danger py-2" role="alert">{{ error }}</div>{% endif %}
+  <div class="row g-2">
+    <div class="col-12 col-md-5">
+      <label for="exercise" class="form-label small">Exercise</label>
+      <select id="exercise" name="exercise" class="form-select" required>
+        <option value="">Choose an exercise…</option>
+        {% for group, exercises in exercise_groups %}
+        <optgroup label="{{ group }}">
+          {% for ex in exercises %}
+          <option value="{{ ex.name }}"{% if ex.name == values.exercise %} selected{% endif %}>{{ ex.name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3">
+      <label for="weight_kg" class="form-label small">Weight (kg)</label>
+      <input id="weight_kg" name="weight_kg" type="text" inputmode="decimal" class="form-control"
+             placeholder="e.g. 82.5" value="{{ values.weight_kg }}" required>
+    </div>
+    <div class="col-6 col-md-2">
+      <label for="recorded_date" class="form-label small">Date</label>
+      <input id="recorded_date" name="recorded_date" type="date" class="form-control" max="{{ today }}"
+             value="{{ values.recorded_date }}" required>
+    </div>
+    <div class="col-12 col-md-2 d-grid align-items-end">
+      <button class="btn btn-primary mt-auto" type="submit">Save PR</button>
+    </div>
+  </div>
+  {% if not exercise_groups %}
+  <div class="small text-body-secondary mt-2">No exercises yet. <a href="/exercises">Add one first.</a></div>
+  {% endif %}
+</form>
+
+<h2 class="h5">Best per exercise</h2>
+{% if not best %}
+<p class="text-body-secondary">No PRs yet. Save your first one above!</p>
+{% else %}
+<div class="row g-3 mb-4">
+  {% for b in best %}
+  <div class="col-6 col-md-4 col-lg-3">
+    <div class="card card-body py-3 h-100">
+      <div class="small text-body-secondary text-truncate" title="{{ b.exercise }}">{{ b.exercise }}</div>
+      <div class="metric fw-bold">{{ "%g"|format(b.weight_kg) }} kg</div>
+      <div class="small text-body-secondary">{{ b.date.strftime("%d.%m.%Y") }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="h5">History</h2>
+{% if history %}
+<div class="card table-responsive">
+  <table class="table mb-0 align-middle">
+    <thead><tr><th class="ps-3">Date</th><th>Exercise</th><th>Weight</th><th class="text-end pe-3"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for pr in history %}
+      <tr>
+        <td class="ps-3 text-nowrap">{{ pr.date.strftime("%d.%m.%Y") }}</td>
+        <td>{{ pr.exercise }}</td>
+        <td class="text-nowrap">{{ "%g"|format(pr.weight_kg) }} kg</td>
+        <td class="text-end pe-3">
+          <div class="d-inline-flex flex-column flex-sm-row align-items-end gap-1 gap-sm-2">
+            <a class="btn btn-sm btn-outline-primary" href="/prs/{{ pr.id }}/edit"
+               aria-label="Edit {{ pr.exercise }} PR of {{ pr.date.strftime('%d.%m.%Y') }}">Edit</a>
+            <form method="post" action="/prs/{{ pr.id }}/delete" onsubmit="return confirm('Delete this PR?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit"
+                      aria-label="Delete {{ pr.exercise }} PR of {{ pr.date.strftime('%d.%m.%Y') }}">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary">Your PR history will appear here.</p>
+{% endif %}
+{% endblock %}

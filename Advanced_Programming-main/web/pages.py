@@ -514,6 +514,97 @@ def bodyweight_delete(entry_id: int, ctx: WeightTracker, csrf: Annotated[str, Fo
 
 
 # --------------------------------------------------------------------------
+# Personal records (PRs). Same WorkoutService methods as /api/prs.
+# --------------------------------------------------------------------------
+def _parse_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value or "")
+    except ValueError:
+        raise ValidationError("Enter a valid date.")
+
+
+def _prs_page(request: Request, ctx: BrowserContext, *, values=None, error=None, status_code=200):
+    user_id = ctx.user.id
+    best = workout_service.get_best_prs(user_id)
+    return render(request, "prs.html", {
+        "exercise_groups": _grouped_exercises(user_id),
+        "best": best,
+        "history": workout_service.list_prs(user_id),
+        "today": date.today().isoformat(),
+        "values": values or {"exercise": "", "weight_kg": "", "recorded_date": date.today().isoformat()},
+        "error": error,
+    }, session=ctx.session, user=ctx.user, status_code=status_code)
+
+
+def _get_own_pr(pr_id: int, user_id: int) -> dict[str, Any]:
+    try:
+        return workout_service.get_pr_by_id(pr_id, user_id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Personal record not found.")
+
+
+@router.get("/prs")
+def prs(request: Request, ctx: Lifter):
+    return _prs_page(request, ctx)
+
+
+@router.post("/prs")
+def pr_create(request: Request, ctx: Lifter,
+              exercise: Annotated[str, Form()] = "", weight_kg: Annotated[str, Form()] = "",
+              recorded_date: Annotated[str, Form()] = "", csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    values = {"exercise": exercise, "weight_kg": weight_kg, "recorded_date": recorded_date}
+    try:
+        workout_service.save_pr(ctx.user.id, exercise, _parse_kg(weight_kg), _parse_date(recorded_date))
+    except ValueError as error:
+        return _prs_page(request, ctx, values=values, error=str(error), status_code=400)
+    ctx.session.flashes.append(("success", "PR saved."))
+    return redirect("/prs")
+
+
+def _pr_edit_page(request: Request, ctx: BrowserContext, pr: dict[str, Any], values: dict[str, str],
+                  error: str | None = None, status_code: int = 200):
+    return render(request, "pr_edit.html",
+                  {"pr": pr, "values": values, "error": error, "today": date.today().isoformat()},
+                  session=ctx.session, user=ctx.user, status_code=status_code)
+
+
+@router.get("/prs/{pr_id}/edit")
+def pr_edit(request: Request, pr_id: int, ctx: Lifter):
+    pr = _get_own_pr(pr_id, ctx.user.id)
+    values = {"weight_kg": f"{pr['weight_kg']:g}", "recorded_date": pr["date"].isoformat()}
+    return _pr_edit_page(request, ctx, pr, values)
+
+
+@router.post("/prs/{pr_id}/edit")
+def pr_update(request: Request, pr_id: int, ctx: Lifter,
+              weight_kg: Annotated[str, Form()] = "", recorded_date: Annotated[str, Form()] = "",
+              csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    pr = _get_own_pr(pr_id, ctx.user.id)  # 404 before anything else
+    values = {"weight_kg": weight_kg, "recorded_date": recorded_date}
+    try:
+        workout_service.update_pr(pr_id, ctx.user.id, _parse_kg(weight_kg), _parse_date(recorded_date))
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Personal record not found.")
+    except ValueError as error:
+        return _pr_edit_page(request, ctx, pr, values, str(error), status_code=400)
+    ctx.session.flashes.append(("success", "PR updated."))
+    return redirect("/prs")
+
+
+@router.post("/prs/{pr_id}/delete")
+def pr_delete(pr_id: int, ctx: Lifter, csrf: Annotated[str, Form()] = ""):
+    check_csrf(ctx.session, csrf)
+    try:
+        workout_service.delete_pr(pr_id, ctx.user.id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Personal record not found.")
+    ctx.session.flashes.append(("success", "PR deleted."))
+    return redirect("/prs")
+
+
+# --------------------------------------------------------------------------
 # Wiring
 # --------------------------------------------------------------------------
 def install_pages(app: FastAPI) -> None:
