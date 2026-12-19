@@ -368,3 +368,27 @@ def test_invalid_set_count_keeps_inputs(client, alice):
     assert r.status_code == 400
     assert "sets must be between 1 and 20" in r.text and 'value="keep me"' in r.text
     assert WorkoutService().list_workouts(alice["id"]) == []
+
+
+def test_sets_weight_or_reps_need_an_exercise(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    for field, value in (("sets", "3"), ("weight_kg", "60"), ("reps", "8")):
+        data = {"csrf": token, "workout_date": TODAY, "muscle_ids": ["2"],
+                "exercise_id": [""], "sets": [""], "weight_kg": [""], "reps": [""]}
+        data[field] = [value]
+        r = client.post("/workouts", data=data)
+        assert r.status_code == 400 and "Row 1: choose an exercise." in r.text
+    assert WorkoutService().list_workouts(alice["id"]) == []
+
+
+def test_muscle_groups_alone_can_be_saved(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    r = client.post("/workouts", data={"csrf": token, "workout_date": TODAY, "muscle_ids": ["2", "3"],
+                                       "exercise_id": [""] * 15, "sets": [""] * 15,
+                                       "weight_kg": [""] * 15, "reps": [""] * 15},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    workout = WorkoutService().list_workouts(alice["id"])[0]
+    assert workout["entries"] == [] and workout["muscle_ids"] == [2, 3]
