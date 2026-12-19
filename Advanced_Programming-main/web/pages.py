@@ -12,6 +12,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass
 from datetime import date
+from itertools import groupby
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -45,7 +46,8 @@ workout_service = WorkoutService()
 weight_service = WeightService()
 admin_service = AdminService(workout_service, weight_service)
 
-SET_ROWS = 8  # empty set rows shown on the "log workout" form
+SET_ROWS = 15  # exercise rows shown on the "log workout" form
+MAX_SETS_PER_ROW = 20  # upper limit of the "sets" field in one row
 
 
 # --------------------------------------------------------------------------
@@ -247,7 +249,7 @@ def logout(request: Request, ctx: SignedIn, csrf: Annotated[str, Form()] = ""):
 # Workouts
 # --------------------------------------------------------------------------
 def _blank_rows(count: int) -> list[dict[str, str]]:
-    return [{"exercise_id": "", "weight_kg": "", "reps": ""} for _ in range(count)]
+    return [{"exercise_id": "", "sets": "", "weight_kg": "", "reps": ""} for _ in range(count)]
 
 
 def _grouped_exercises(user_id: int) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -265,15 +267,19 @@ def _form_context(user_id: int, values: dict[str, Any], error: str | None, worko
         "workout_id": workout_id,
         "exercise_groups": _grouped_exercises(user_id),
         "muscles": workout_service.list_muscles(),
+        "max_sets": MAX_SETS_PER_ROW,
         "today": date.today().isoformat(),
     }
 
 
 def _read_workout_form(form) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
     """Turn the submitted form into (values to show again, service input, error)."""
+    exercises, weights, reps_list = form.getlist("exercise_id"), form.getlist("weight_kg"), form.getlist("reps")
+    # "sets" is optional (older clients and tests do not send it): blank means 1 set.
+    set_counts = form.getlist("sets") or [""] * len(exercises)
     rows = [
-        {"exercise_id": e, "weight_kg": w, "reps": r}
-        for e, w, r in zip(form.getlist("exercise_id"), form.getlist("weight_kg"), form.getlist("reps"))
+        {"exercise_id": e, "sets": n, "weight_kg": w, "reps": r}
+        for e, n, w, r in zip(exercises, set_counts, weights, reps_list)
     ]
     values = {
         "workout_date": form.get("workout_date", ""),
@@ -292,18 +298,25 @@ def _read_workout_form(form) -> tuple[dict[str, Any], dict[str, Any] | None, str
 
     grouped: dict[int, list[dict[str, Any]]] = {}
     for number, row in enumerate(rows, start=1):
-        exercise, weight, reps = (row["exercise_id"].strip(), row["weight_kg"].strip(), row["reps"].strip())
-        if not (exercise or weight or reps):
+        exercise, count, weight, reps = (row["exercise_id"].strip(), row["sets"].strip(),
+                                         row["weight_kg"].strip(), row["reps"].strip())
+        if not (exercise or count or weight or reps):
             continue  # empty row
         if not exercise:
             return values, None, f"Row {number}: choose an exercise."
         try:
             exercise_id = int(exercise)
+            set_count = int(count) if count else 1             # optional, default 1
             reps_value = int(reps) if reps else None          # optional
             weight_value = float(weight.replace(",", ".")) if weight else None  # optional
         except ValueError:
-            return values, None, f"Row {number}: enter the weight in kg and the reps as a whole number."
-        grouped.setdefault(exercise_id, []).append({"weight_kg": weight_value, "reps": reps_value})
+            return values, None, f"Row {number}: enter sets and reps as whole numbers and the weight in kg."
+        if not 1 <= set_count <= MAX_SETS_PER_ROW:
+            return values, None, f"Row {number}: sets must be between 1 and {MAX_SETS_PER_ROW}."
+        # One row = one exercise; "3 sets of 8 reps at 60 kg" becomes three identical sets.
+        grouped.setdefault(exercise_id, []).extend(
+            {"weight_kg": weight_value, "reps": reps_value} for _ in range(set_count)
+        )
 
     data = {
         "workout_date": workout_date,
@@ -364,11 +377,16 @@ def workout_edit(request: Request, workout_id: int, ctx: Lifter):
     workout = _get_own_workout(workout_id, ctx.user.id)
     rows = []
     for e in workout["entries"]:
-        for s in e["sets"] or [{"weight_kg": None, "reps": None}]:
+        if not e["sets"]:  # exercise without details
+            rows.append({"exercise_id": str(e["exercise_id"]), "sets": "", "weight_kg": "", "reps": ""})
+            continue
+        # Identical sets in a row are shown as one row with a set count again.
+        for (weight, reps), group in groupby(e["sets"], key=lambda s: (s["weight_kg"], s["reps"])):
             rows.append({
                 "exercise_id": str(e["exercise_id"]),
-                "weight_kg": "" if s["weight_kg"] is None else f"{s['weight_kg']:g}",
-                "reps": "" if s["reps"] is None else str(s["reps"]),
+                "sets": str(len(list(group))),
+                "weight_kg": "" if weight is None else f"{weight:g}",
+                "reps": "" if reps is None else str(reps),
             })
     rows += _blank_rows(max(SET_ROWS - len(rows), 2))
     values = {

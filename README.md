@@ -81,8 +81,8 @@ This is the core workflow from Milestone 1. It is implemented as designed, with 
 |---|---|---|---|---|
 | 1 | Lifter | Signs in | Username, password | Weekly overview; error message on invalid credentials |
 | 2 | Lifter | Opens "Log workout" | Workout date (today preselected) | Workout form |
-| 3 | Lifter | Chooses exercises | Exercise from the catalog or own list, grouped by muscle group | Exercise selected in the row |
-| 4 | Lifter | Enters sets | Weight in kg and reps (both optional) | Inline error if a value is invalid; the inputs are kept |
+| 3 | Lifter | Chooses exercises (one per row, up to 15 rows) | Exercise from the catalog or own list, grouped by muscle group | Exercise selected in the row; its muscle group is ticked automatically |
+| 4 | Lifter | Enters sets | Number of sets, weight in kg and reps (all optional) | Inline error if a value is invalid; the inputs are kept |
 | 5 | Lifter | Optionally ticks muscle groups and adds notes | Muscle groups, notes | - |
 | 6 | Lifter | Saves the workout | Complete form | "Workout saved." and the workout page with sets and volume; an error (e.g. a second workout on the same day) keeps all inputs |
 | 7 | Lifter | Opens the weekly overview | Current week, arrows for earlier weeks | Workouts of the week and the heatmap (green = once, yellow = twice, red = three or more times) |
@@ -91,7 +91,7 @@ This is the core workflow from Milestone 1. It is implemented as designed, with 
 
 ### From sketch to interface
 
-At Milestone 1 we sketched three mobile-first screens: a new-workout form, exercise cards with set rows, and a saved summary. The interface follows that plan with server-rendered pages: one form with exercise / weight / reps rows, then a detail page with the saved sets, sets count and volume. On a phone the navigation collapses into a menu, and tables scroll horizontally. Screenshots are in [`docs/screenshots/`](docs/screenshots/) and listed in [section 7](#7-features-and-one-traced-interaction).
+At Milestone 1 we sketched three mobile-first screens: a new-workout form, exercise cards with set rows, and a saved summary. The interface follows that plan with server-rendered pages: one form with exercise / sets / weight / reps rows, then a detail page with the saved sets, sets count and volume. On a phone the navigation collapses into a menu, and tables scroll horizontally. Screenshots are in [`docs/screenshots/`](docs/screenshots/) and listed in [section 7](#7-features-and-one-traced-interaction).
 
 ### Example data
 

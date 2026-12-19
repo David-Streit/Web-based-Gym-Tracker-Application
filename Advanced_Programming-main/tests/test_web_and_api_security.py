@@ -333,3 +333,62 @@ def test_bodyweight_api_and_ownership(client, alice, bob):
 def test_admin_cannot_open_bodyweight_page(client):
     web_login(client, "admin", "admin123")
     assert client.get("/bodyweight").status_code == 403
+
+
+def test_form_has_15_exercise_rows_with_sets_field(client, alice):
+    web_login(client, "alice", "alice-pw")
+    form = client.get("/workouts/new").text
+    assert form.count('name="exercise_id"') == 15
+    assert form.count('name="sets"') == 15
+    assert 'data-muscle="' in form  # used to tick the exercise's muscle group
+
+
+def test_sets_field_repeats_the_row(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    ex = str(alice["exercise_id"])
+    r = client.post("/workouts", data={"csrf": token, "workout_date": TODAY,
+                                       "exercise_id": [ex, ex, ""], "sets": ["3", "", ""],
+                                       "weight_kg": ["60", "70", ""], "reps": ["8", "5", ""]},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    sets = WorkoutService().list_workouts(alice["id"])[0]["entries"][0]["sets"]
+    assert [(s["weight_kg"], s["reps"]) for s in sets] == [(60, 8), (60, 8), (60, 8), (70, 5)]
+    # The edit form groups identical sets into one row again.
+    edit = client.get(r.headers["location"] + "/edit").text
+    assert 'value="3"' in edit and edit.count('name="exercise_id"') == 15
+
+
+def test_invalid_set_count_keeps_inputs(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    r = client.post("/workouts", data={"csrf": token, "workout_date": TODAY, "notes": "keep me",
+                                       "exercise_id": [str(alice["exercise_id"])], "sets": ["0"],
+                                       "weight_kg": ["60"], "reps": ["5"]})
+    assert r.status_code == 400
+    assert "sets must be between 1 and 20" in r.text and 'value="keep me"' in r.text
+    assert WorkoutService().list_workouts(alice["id"]) == []
+
+
+def test_sets_weight_or_reps_need_an_exercise(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    for field, value in (("sets", "3"), ("weight_kg", "60"), ("reps", "8")):
+        data = {"csrf": token, "workout_date": TODAY, "muscle_ids": ["2"],
+                "exercise_id": [""], "sets": [""], "weight_kg": [""], "reps": [""]}
+        data[field] = [value]
+        r = client.post("/workouts", data=data)
+        assert r.status_code == 400 and "Row 1: choose an exercise." in r.text
+    assert WorkoutService().list_workouts(alice["id"]) == []
+
+
+def test_muscle_groups_alone_can_be_saved(client, alice):
+    web_login(client, "alice", "alice-pw")
+    token = csrf_from(client.get("/workouts/new").text)
+    r = client.post("/workouts", data={"csrf": token, "workout_date": TODAY, "muscle_ids": ["2", "3"],
+                                       "exercise_id": [""] * 15, "sets": [""] * 15,
+                                       "weight_kg": [""] * 15, "reps": [""] * 15},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    workout = WorkoutService().list_workouts(alice["id"])[0]
+    assert workout["entries"] == [] and workout["muscle_ids"] == [2, 3]
