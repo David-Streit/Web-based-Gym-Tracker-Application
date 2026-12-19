@@ -124,6 +124,22 @@ def test_every_api_route_is_listed(client):
     assert not not_registered, f"Listed endpoint(s) do not exist (renamed or removed?): {sorted(not_registered)}"
 
 
+def _documented(method: str, path: str) -> set[str]:
+    from api.main import app
+    return set(app.openapi()["paths"][path][method.lower()]["responses"])
+
+
+@pytest.mark.parametrize("method,path", PROTECTED, ids=names(PROTECTED))
+def test_openapi_documents_401(method, path):
+    """The contract in /docs lists the errors the code really returns."""
+    assert "401" in _documented(method, path)
+
+
+@pytest.mark.parametrize("method,path", USER_ONLY + ADMIN_ONLY, ids=names(USER_ONLY + ADMIN_ONLY))
+def test_openapi_documents_403(method, path):
+    assert "403" in _documented(method, path)
+
+
 # ------------------------------------------------------------------ 401: not signed in
 @pytest.mark.parametrize("method,path", PROTECTED, ids=names(PROTECTED))
 def test_401_without_token(client, method, path):
@@ -187,6 +203,12 @@ BY_ID = [
     ("DELETE", "/api/bodyweight/entries/{entry_id}", "entry_id", None),
     ("DELETE", "/api/exercises/{exercise_id}", "exercise_id", None),
 ]
+
+
+@pytest.mark.parametrize("row", BY_ID, ids=names(BY_ID))
+def test_openapi_documents_404(row):
+    method, path, _, _ = row
+    assert "404" in _documented(method, path)
 
 
 def alices_snapshot(client, h) -> dict:

@@ -16,7 +16,7 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-@router.post("/token", response_model=Token)
+@router.post("/token", response_model=Token, responses={401: {"description": "Wrong username or password"}})
 def issue_token(form: Annotated[OAuth2PasswordRequestForm, Depends()]):
     """Exchange username + password for an opaque bearer token (valid 8 hours)."""
     try:

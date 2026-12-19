@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from api.dependencies import current_admin_id
+from api.responses import NOT_SIGNED_IN
 from api.schemas.admin import AdminUserOut
 from services.admin_service import AdminService
 from services.errors import NotFoundError
@@ -20,10 +21,7 @@ from services.workout_service import WorkoutService
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 admin_service = AdminService(WorkoutService(), WeightService())
 
-ADMIN_ERRORS = {
-    401: {"description": "Not authenticated"},
-    403: {"description": "Signed in, but not an admin"},
-}
+ADMIN_ERRORS = {**NOT_SIGNED_IN, 403: {"description": "Signed in, but not an admin"}}
 
 
 @router.get("/users", response_model=list[AdminUserOut], responses=ADMIN_ERRORS)

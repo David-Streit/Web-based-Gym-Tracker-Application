@@ -4,11 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from api.dependencies import current_user_id
+from api.responses import NOT_FOUND, RULE_BROKEN, USER_ROUTER
 from api.schemas.personal_records import PersonalRecordCreate, PersonalRecordOut, PersonalRecordUpdate
 from services.errors import NotFoundError
 from services.workout_service import WorkoutService
 
-router = APIRouter(prefix="/api/prs", tags=["Personal records"])
+router = APIRouter(prefix="/api/prs", tags=["Personal records"], responses=USER_ROUTER)
 workout_service = WorkoutService()
 
 # 401 without a valid token, 403 for admins (they do not track PRs, same as workouts).
@@ -33,7 +34,7 @@ def best_prs(user_id: UserId):
     return workout_service.get_best_prs(user_id)
 
 
-@router.post("", response_model=PersonalRecordOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=PersonalRecordOut, status_code=status.HTTP_201_CREATED, responses=RULE_BROKEN)
 def create_pr(pr: PersonalRecordCreate, user_id: UserId):
     """Save a new PR. The date may not be in the future."""
     try:
@@ -43,7 +44,7 @@ def create_pr(pr: PersonalRecordCreate, user_id: UserId):
     return workout_service.get_pr_by_id(pr_id, user_id)
 
 
-@router.get("/{pr_id}", response_model=PersonalRecordOut)
+@router.get("/{pr_id}", response_model=PersonalRecordOut, responses=NOT_FOUND)
 def get_pr(pr_id: int, user_id: UserId):
     """One PR. Another user's PR gives 404, like a missing one."""
     try:
@@ -52,7 +53,7 @@ def get_pr(pr_id: int, user_id: UserId):
         raise _to_http(error)
 
 
-@router.put("/{pr_id}", response_model=PersonalRecordOut)
+@router.put("/{pr_id}", response_model=PersonalRecordOut, responses={**RULE_BROKEN, **NOT_FOUND})
 def update_pr(pr_id: int, pr: PersonalRecordUpdate, user_id: UserId):
     """Change the weight and date of a PR (the exercise stays the same)."""
     try:
@@ -62,7 +63,7 @@ def update_pr(pr_id: int, pr: PersonalRecordUpdate, user_id: UserId):
         raise _to_http(error)
 
 
-@router.delete("/{pr_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{pr_id}", status_code=status.HTTP_204_NO_CONTENT, responses=NOT_FOUND)
 def delete_pr(pr_id: int, user_id: UserId):
     """Delete a PR."""
     try:
