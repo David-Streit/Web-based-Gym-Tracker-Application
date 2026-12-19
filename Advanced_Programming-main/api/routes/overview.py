@@ -11,12 +11,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.dependencies import current_principal, current_user_id
+from api.responses import NOT_SIGNED_IN, USER_ROUTER
 from api.schemas.overview import MuscleOut, WeekOverviewOut
 from services.permissions import Principal
 from services.workout_service import WorkoutService
 
-muscles_router = APIRouter(prefix="/api/muscles", tags=["Muscle groups"])
-overview_router = APIRouter(prefix="/api/overview", tags=["Overview"])
+muscles_router = APIRouter(prefix="/api/muscles", tags=["Muscle groups"], responses=NOT_SIGNED_IN)
+overview_router = APIRouter(prefix="/api/overview", tags=["Overview"], responses=USER_ROUTER)
 workout_service = WorkoutService()
 
 

@@ -28,6 +28,9 @@
         {% if "bodyweight:track" in user.permissions %}
         <li class="nav-item"><a class="nav-link{% if request.url.path.startswith('/bodyweight') %} active{% endif %}" href="/bodyweight">Bodyweight tracker</a></li>
         {% endif %}
+        {% if "users:manage" in user.permissions %}
+        <li class="nav-item"><a class="nav-link{% if request.url.path.startswith('/admin') %} active{% endif %}" href="/admin">Admin</a></li>
+        {% endif %}
       </ul>
       <span class="navbar-text me-3">{{ user.username }}{% if user.role == "admin" %} (admin){% endif %}</span>
       <form method="post" action="/logout" class="d-inline">

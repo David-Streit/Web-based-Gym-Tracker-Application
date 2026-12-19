@@ -11,11 +11,13 @@ from services.auth_service import AuthService
 
 LOG_WORKOUTS = "workouts:log"
 TRACK_BODYWEIGHT = "bodyweight:track"
+MANAGE_USERS = "users:manage"
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "user": frozenset({LOG_WORKOUTS, TRACK_BODYWEIGHT}),
     # Admins do not track workouts or bodyweight themselves (rule from the Advanced Programming version).
-    "admin": frozenset(),
+    # They look up normal users and manage (delete / correct) their entries.
+    "admin": frozenset({MANAGE_USERS}),
 }
 
 

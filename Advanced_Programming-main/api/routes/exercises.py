@@ -4,12 +4,14 @@ from services.errors import NotFoundError
 from services.workout_service import WorkoutService
 
 from api.dependencies import current_user_id
+from api.responses import NOT_FOUND, RULE_BROKEN, USER_ROUTER
 from api.schemas.workouts import ExerciseCreate
 
 
 router = APIRouter(
     prefix="/api/exercises",
     tags=["Exercises"],
+    responses=USER_ROUTER,
 )
 
 workout_service = WorkoutService()
@@ -28,6 +30,7 @@ def get_exercises(
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
+    responses=RULE_BROKEN,
 )
 def create_exercise(
     exercise: ExerciseCreate,
@@ -53,7 +56,7 @@ def create_exercise(
 
 
 # DELETE an exercise
-@router.delete("/{exercise_id}")
+@router.delete("/{exercise_id}", responses={**RULE_BROKEN, **NOT_FOUND})
 def delete_exercise(
     exercise_id: int,
     user_id: int = Depends(current_user_id),

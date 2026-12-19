@@ -1,0 +1,73 @@
+erDiagram
+    users ||--o{ workout_sessions : logs
+    users ||--o{ exercises : "creates (custom)"
+    users ||--o{ hidden_exercises : hides
+    users ||--o{ personal_records : records
+    users ||--o{ weight_entries : weighs
+    users ||--o| weight_goals : sets
+    workout_sessions ||--o{ workout_sets : contains
+    workout_sessions ||--o{ session_muscles : "ticks"
+    muscle_groups ||--o{ session_muscles : ""
+    muscle_groups |o--o{ exercises : "primary muscle"
+    exercises ||--o{ workout_sets : "used in"
+    exercises ||--o{ hidden_exercises : ""
+
+    users {
+        int id PK
+        string username UK
+        string password_hash
+        bool is_admin
+    }
+    workout_sessions {
+        int id PK
+        int user_id FK
+        date workout_date
+        text notes "optional"
+    }
+    workout_sets {
+        int id PK
+        int workout_session_id FK
+        int exercise_id FK
+        int set_number
+        float weight_kg "optional"
+        int reps "optional"
+    }
+    exercises {
+        int id PK
+        int user_id FK "empty = built-in"
+        string name
+        int muscle_group_id FK "optional"
+    }
+    hidden_exercises {
+        int id PK
+        int user_id FK
+        int exercise_id FK
+    }
+    muscle_groups {
+        int id PK
+        string name UK
+        string svg_key UK
+    }
+    session_muscles {
+        int id PK
+        int workout_session_id FK
+        int muscle_group_id FK
+    }
+    personal_records {
+        int id PK
+        int user_id FK
+        string exercise_name
+        float weight_kg
+        date recorded_date
+    }
+    weight_entries {
+        int id PK
+        int user_id FK
+        date entry_date
+        float weight_kg
+    }
+    weight_goals {
+        int id PK
+        int user_id FK, UK
+        float goal_kg
+    }

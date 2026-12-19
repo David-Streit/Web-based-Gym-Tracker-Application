@@ -5,6 +5,7 @@ from sqlalchemy import func
 from db.session import get_session
 from models.user import User
 from models.workout_session import WorkoutSession
+from services.errors import NotFoundError
 from services.workout_service import WorkoutService
 from services.weight_service import WeightService
 
@@ -38,7 +39,7 @@ class AdminService:
         with get_session() as session:
             user = session.get(User, user_id)
             if user is None or user.is_admin:
-                raise ValueError("User not found.")
+                raise NotFoundError("User not found.")
 
     # search / read
     def search_users(self, admin_id: int, query: str = "") -> list[dict[str, Any]]:
@@ -62,8 +63,8 @@ class AdminService:
                 for user, count in q.all()
             ]
 
-    def get_user_entries(self, admin_id: int, username: str) -> dict[str, Any]:
-        """All entries of one normal user, looked up by exact username."""
+    def get_user(self, admin_id: int, username: str) -> dict[str, Any]:
+        """One normal user, looked up by exact username. Admin accounts are never returned."""
         self._require_admin(admin_id)
         username = (username or "").strip()
         if not username:
@@ -76,8 +77,13 @@ class AdminService:
                 .first()
             )
             if user is None:
-                raise ValueError(f"User '{username}' not found.")
-            user_id, name = user.id, user.username
+                raise NotFoundError(f"User '{username}' not found.")
+            return {"id": user.id, "username": user.username}
+
+    def get_user_entries(self, admin_id: int, username: str) -> dict[str, Any]:
+        """All entries of one normal user, looked up by exact username."""
+        user = self.get_user(admin_id, username)
+        user_id, name = user["id"], user["username"]
 
         muscle_ids_by_name = {m["name"]: m["id"] for m in self.workout_service.list_muscles()}
         workouts = self.workout_service.list_sessions(user_id=user_id, limit=10_000)
@@ -87,6 +93,8 @@ class AdminService:
         return {
             "user": {"id": user_id, "username": name},
             "workouts": workouts,
+            # same format as the user's own pages and /api/workouts (exercises, sets, trained muscles)
+            "workout_details": self.workout_service.list_workouts(user_id, limit=10_000),
             "exercises": self.workout_service.list_exercises(user_id),
             "personal_records": self.workout_service.get_all_prs_by_exercise(user_id),
             "weight_entries": self.weight_service.list_entries(user_id),
@@ -120,7 +128,7 @@ class AdminService:
     def delete_workout(self, admin_id: int, user_id: int, session_id: int) -> None:
         self._require_admin(admin_id)
         self._require_normal_user(user_id)
-        self.workout_service.delete_session(session_id, user_id)
+        self.workout_service.delete_workout(session_id, user_id)
 
     # personal records
     def update_pr(self, admin_id: int, user_id: int, pr_id: int, weight_kg: float, recorded_date: date) -> None:
