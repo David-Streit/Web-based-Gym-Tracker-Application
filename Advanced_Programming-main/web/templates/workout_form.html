@@ -34,33 +34,38 @@
 
   <div class="card card-body mb-3">
     <h2 class="h5">Exercises and sets <span class="text-body-secondary fs-6 fw-normal">(optional)</span></h2>
-    <p class="small text-body-secondary mb-2">One row per set. Weight and reps are optional, so you can also just pick the exercise.
-      Empty rows are ignored. Missing an exercise? <a href="/exercises">Add your own</a>.
-      Fill in muscle groups, exercises, or both.</p>
+    <p class="small text-body-secondary mb-2">One row per exercise. Sets, weight and reps are optional, so you can also just pick the exercise.
+      3 sets × 8 reps at 60 kg is saved as three sets (empty sets = 1).
+      Sets are only stored with a weight or reps. Empty rows are ignored.
+      Choosing an exercise ticks its muscle group above. Missing an exercise? <a href="/exercises">Add your own</a>.</p>
     <div class="row g-2 d-none d-md-flex small text-body-secondary">
-      <div class="col-md-6">Exercise</div><div class="col-md-3">Weight (kg)</div><div class="col-md-3">Reps</div>
+      <div class="col-md-6">Exercise</div><div class="col-md-2">Sets</div><div class="col-md-2">Weight (kg)</div><div class="col-md-2">Reps</div>
     </div>
     {% for row in values.rows %}
     <div class="row g-2 mb-2 pb-2 border-bottom">
       <div class="col-12 col-md-6">
-        <select name="exercise_id" class="form-select" aria-label="Exercise of set {{ loop.index }}">
+        <select name="exercise_id" class="form-select" data-exercise-select aria-label="Exercise of row {{ loop.index }}">
           <option value="">Row {{ loop.index }}: choose exercise…</option>
           {% for group, items in exercise_groups %}
           <optgroup label="{{ group }}">
             {% for ex in items %}
-            <option value="{{ ex.id }}" {% if row.exercise_id == ex.id|string %}selected{% endif %}>{{ ex.name }}</option>
+            <option value="{{ ex.id }}" data-muscle="{{ ex.muscle_group_id or '' }}" {% if row.exercise_id == ex.id|string %}selected{% endif %}>{{ ex.name }}</option>
             {% endfor %}
           </optgroup>
           {% endfor %}
         </select>
       </div>
-      <div class="col-6 col-md-3">
-        <input name="weight_kg" type="number" step="0.25" min="0" max="1000" inputmode="decimal" class="form-control"
-               placeholder="kg (optional)" aria-label="Weight in kg of set {{ loop.index }}" value="{{ row.weight_kg }}">
+      <div class="col-4 col-md-2">
+        <input name="sets" type="number" step="1" min="1" max="{{ max_sets }}" inputmode="numeric" class="form-control"
+               placeholder="sets" aria-label="Number of sets in row {{ loop.index }}" value="{{ row.sets }}">
       </div>
-      <div class="col-6 col-md-3">
+      <div class="col-4 col-md-2">
+        <input name="weight_kg" type="number" step="0.25" min="0" max="1000" inputmode="decimal" class="form-control"
+               placeholder="kg" aria-label="Weight in kg in row {{ loop.index }}" value="{{ row.weight_kg }}">
+      </div>
+      <div class="col-4 col-md-2">
         <input name="reps" type="number" step="1" min="1" max="1000" inputmode="numeric" class="form-control"
-               placeholder="reps (optional)" aria-label="Reps of set {{ loop.index }}" value="{{ row.reps }}">
+               placeholder="reps" aria-label="Reps in row {{ loop.index }}" value="{{ row.reps }}">
       </div>
     </div>
     {% endfor %}
@@ -71,4 +76,18 @@
     <a class="btn btn-outline-secondary btn-lg" href="{% if workout_id %}/workouts/{{ workout_id }}{% else %}/workouts{% endif %}">Cancel</a>
   </div>
 </form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Choosing an exercise ticks the checkbox of its muscle group (it never unticks one).
+  document.querySelectorAll("[data-exercise-select]").forEach(function (select) {
+    select.addEventListener("change", function () {
+      var option = select.options[select.selectedIndex];
+      var muscle = option && option.dataset.muscle;
+      var box = muscle && document.getElementById("muscle-" + muscle);
+      if (box) { box.checked = true; }
+    });
+  });
+</script>
 {% endblock %}
