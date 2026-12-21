@@ -12,7 +12,7 @@ Group project for **Web-based Applications HS26** (FHNW School of Business, BIT)
 | Design and model diagrams | [Architecture](#4-architecture), [ERD](#5-data-model) and [workflow](#first-workflow-log-a-workout-session) |
 | Tests and checks | [Section 8: Testing and checks](#8-testing-and-checks) |
 | Team and individual contributions | [Section 10: Team and contributions](#10-team-and-contributions) |
-| Presentation recording (max 20 min) | **[Recording link - to be added]** · outline in [`docs/presentation-outline.md`](docs/presentation-outline.md) |
+| Presentation recording (max 20 min) | **(https://fhnw365-my.sharepoint.com/:f:/g/personal/david_streit_students_fhnw_ch/IgCY9h2Jw8RET4ft4NGond8lAbjhoiReEGxkifK2mcFHzf0?e=dTq1bA)** · outline in [`docs/presentation-outline.md`](docs/presentation-outline.md) |
 | Deployed application | Not deployed (public hosting is optional). The app is meant to be run locally (see section 3) |
 | Low-code / no-code exports | None. Everything is our own code plus the open-source libraries listed in [section 12](#12-references-and-acknowledgements) |
 
