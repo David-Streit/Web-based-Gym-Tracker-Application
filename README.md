@@ -200,7 +200,7 @@ web/pages.py  (Jinja2 page routes)        api/routes/*.py  (JSON REST routes)
           models/ + db/  (SQLAlchemy ORM, SQLite)
 ```
 
-- **Frontend choice:** server-rendered HTML with **FastAPI + Jinja2 + Bootstrap 5** (course slides 07/07A). There is no JavaScript build, forms work on any phone browser, the Python services are reused directly, and a server-side session matches the course's security pattern (08A). Bootstrap is served from `web/static/vendor/`, so the app also works offline.
+- **Frontend choice:** server-rendered HTML with **FastAPI + Jinja2 + Bootstrap 5** (course slides 07/07A). There is no JavaScript build, forms work on any phone browser, the Python services are reused directly, and a server-side session matches the course's security pattern (08A). Bootstrap is served from `web/static/vendor/`, so the app also works offline. The only JavaScript is a few lines in the workout form that tick the muscle group of a chosen exercise; the form also works without it.
 - **One set of business rules:** page routes and API routes never touch the database. Both call the same service methods (for example `WorkoutService.log_workout`), so validation and ownership checks are identical.
 - **HTML is produced on the server** (`web/templates/`, shared `base.html` with the navigation). The browser does not call the JSON API. It submits forms to the page routes, which call the services and render or redirect.
 - **Forms follow Post/Redirect/Get:** success → 303 redirect and a flash message (no duplicate on refresh). Rejection → the same form with the error and all inputs kept (status 400).
@@ -361,7 +361,7 @@ Status codes used everywhere: **401** no or invalid token · **403** signed in, 
 | Page | What the user can do | Screenshot |
 |---|---|---|
 | Workouts | Weekly overview: the week's workouts (date, sets, exercises, muscle groups), arrows to move between weeks, muscle heatmap | [desktop](docs/screenshots/weekly-overview.png), [mobile](docs/screenshots/weekly-overview-mobile.png) |
-| Log workout | Date, notes, muscle groups, rows of exercise + weight + reps. View, edit and delete a workout afterwards | [form](docs/screenshots/log-workout.png) |
+| Log workout | Date, notes, muscle groups and up to 15 rows of exercise + sets + weight + reps (3 sets × 8 reps at 60 kg is saved as three sets). Choosing an exercise ticks its muscle group. View, edit and delete a workout afterwards | [form](docs/screenshots/log-workout.png) |
 | Exercises | About 55 built-in exercises grouped by muscle group plus own exercises; delete own ones, hide built-in ones | - |
 | Personal records | Save a PR, best PR per exercise as cards, full history; edit and delete | [desktop](docs/screenshots/personal-records.png), [mobile](docs/screenshots/personal-records-mobile.png) |
 | Bodyweight tracker | Daily weight entries, goal, current / goal / remaining, progress bar, history | [page](docs/screenshots/bodyweight.png) |
@@ -372,21 +372,21 @@ Status codes used everywhere: **401** no or invalid token · **403** signed in, 
 
 | Step | What happens | Code |
 |---|---|---|
-| User action | The lifter fills in the *Log workout* form (date, exercise rows with weight and reps) and presses *Save workout* | [`web/templates/workout_form.html`](Advanced_Programming-main/web/templates/workout_form.html) |
+| User action | The lifter fills in the *Log workout* form (date, exercise rows with sets, weight and reps) and presses *Save workout* | [`web/templates/workout_form.html`](Advanced_Programming-main/web/templates/workout_form.html) |
 | Request | The browser sends `POST /workouts` with the form fields, the hidden CSRF token and the session cookie. The API equivalent is `POST /api/workouts` with JSON and a bearer token | [`web/pages.py`](Advanced_Programming-main/web/pages.py) `workout_create`, [`api/routes/workouts.py`](Advanced_Programming-main/api/routes/workouts.py) `create_workout` |
-| Checks | Session → account; permission `workouts:log` (admins get 403); CSRF token (wrong → 403); the form is parsed into entries | `web/pages.py` `can_log_workouts`, `check_csrf`; [`api/dependencies.py`](Advanced_Programming-main/api/dependencies.py) |
+| Checks | Session → account; permission `workouts:log` (admins get 403); CSRF token (wrong → 403); the form is parsed into entries, and a row with *sets* = 3 becomes three identical sets (`_read_workout_form`) | `web/pages.py` `can_log_workouts`, `check_csrf`; [`api/dependencies.py`](Advanced_Programming-main/api/dependencies.py) |
 | Business rule and storage | `WorkoutService.log_workout` checks the rules (date not in the future, one workout per day, own exercises, value ranges), then saves one `workout_sessions` row with its `workout_sets` and `session_muscles` rows in one transaction | [`services/workout_service.py`](Advanced_Programming-main/services/workout_service.py) |
 | Result | Web: 303 redirect to the workout page with "Workout saved.". On a broken rule the form comes back (400) with the message and all inputs kept. API: 201 with the saved workout, or 400 with `detail` | [`web/templates/workout_detail.html`](Advanced_Programming-main/web/templates/workout_detail.html) |
 
 ## 8. Testing and checks
 
-**Automated tests:** `python -m pytest` → **302 passed** (19 December 2026).
+**Automated tests:** `python -m pytest` → **307 passed** (21 December 2026).
 
 | Test file | What it covers |
 |---|---|
 | [`test_api_access.py`](Advanced_Programming-main/tests/test_api_access.py) | Every REST endpoint from one table (`pytest.mark.parametrize`): 401 without and with an invalid token, 403 for the wrong role, 404 for another user's id and an unknown id (the other user's data stays unchanged), 422 and 400. Checks that the OpenAPI schema lists every endpoint and documents its 401/403/404 errors, so a new endpoint cannot skip these checks |
 | [`test_web_access.py`](Advanced_Programming-main/tests/test_web_access.py) | Every page: signed out → redirect to `/login`; admin → 403 on tracking pages; every form post without or with a wrong CSRF token → 403 and nothing saved |
-| [`test_web_and_api_security.py`](Advanced_Programming-main/tests/test_web_and_api_security.py) | The "log a workout" journey end to end on the pages and the API, PRG, errors keep inputs, ownership |
+| [`test_web_and_api_security.py`](Advanced_Programming-main/tests/test_web_and_api_security.py) | The "log a workout" journey end to end on the pages and the API, PRG, errors keep inputs, ownership; the 15-row form, the sets field expanding into identical sets, invalid set counts and set fields without an exercise |
 | [`test_personal_records.py`](Advanced_Programming-main/tests/test_personal_records.py) | PR page and API: validation, best PR per exercise, ownership, CSRF |
 | [`test_admin_area.py`](Advanced_Programming-main/tests/test_admin_area.py) | Admin pages and admin API: 303/401 signed out, 403 for lifters, listing and search, deletes, CSRF, ownership through the admin URL (404), invalid goal keeps input |
 | [`test_admin.py`](Advanced_Programming-main/tests/test_admin.py) | `AdminService` rules: admin seeded once, admins are not listed or editable, non-admins are rejected |
@@ -445,7 +445,7 @@ Commit counts do not measure individual effort. Each member can explain the whol
 |---|---|---|
 | Which application? | Extend the Gym Progress Tracker from Advanced Programming | Real need in our group, existing data model and services to build on |
 | Backend | FastAPI, reusing the SQLAlchemy models and the service layer | Course stack; services could be reused unchanged |
-| Frontend | FastAPI + Jinja2 + Bootstrap, server-rendered (NiceGUI removed) | No JS build, works on any phone, same services, matches the 08A security pattern |
+| Frontend | FastAPI + Jinja2 + Bootstrap, server-rendered (NiceGUI removed) | No JS build (only a small inline script in the workout form), works on any phone, same services, matches the 08A security pattern |
 | Sets, weight and reps | New `workout_sets` table; weight and reps optional | Our own testing showed that requiring them made quick logging annoying |
 | Muscle groups of a workout | Ticked muscle groups plus the muscle groups of the exercises | Keeps "quick leg day" workouts without exercises, and avoids double input |
 | Default exercises | One global built-in catalog, hideable per user | No copies per user; users still control their list |
@@ -471,7 +471,7 @@ Commit counts do not measure individual effort. Each member can explain the whol
 - **Sessions and tokens are in memory.** They are lost on restart, and the app only works as a single process. A shared store (database or Redis) would be needed before running several processes.
 - **No login rate limiting.** Repeated wrong passwords are not slowed down. Next step: count failed attempts per username and IP.
 - **No HTTPS locally.** For a deployment behind HTTPS, set `COOKIE_SECURE=1`.
-- **Fixed number of set rows.** The workout form shows 8 rows (more when editing). An "add set" button would need a little JavaScript.
+- **Fixed number of exercise rows.** The workout form shows 15 rows, one exercise per row with a sets field (more when editing). Adding rows on demand would need a little more JavaScript.
 - **No automatic PR detection.** PRs are entered by hand; detecting them from logged sets would be the next feature.
 - **The admin API is small.** It lists users and deletes workouts; the other admin actions exist only on the admin pages.
 

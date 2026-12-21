@@ -68,9 +68,9 @@ Why this example: it connects every layer, it is the core user need, and it show
 
 ## 5. Checks, security and known limitations (3 min)
 
-- 302 automated tests. Show `tests/test_api_access.py`: one table of endpoints, checked for 401 / 403 / 404 / 422 / 400, plus a test that fails if a new endpoint is missing from the table or from the OpenAPI error documentation.
+- 307 automated tests. Show `tests/test_api_access.py`: one table of endpoints, checked for 401 / 403 / 404 / 422 / 400, plus a test that fails if a new endpoint is missing from the table or from the OpenAPI error documentation.
 - Security per course 08A: Argon2 hashing, server-side session in an HttpOnly cookie, CSRF token on every form, server-assigned roles checked before the service, ownership (404).
-- Known limitations (README section 11): in-memory sessions, no login rate limiting, no deployment, fixed number of set rows, no automatic PR detection. Name one next step for each.
+- Known limitations (README section 11): in-memory sessions, no login rate limiting, no deployment, fixed number of exercise rows (15), no automatic PR detection. Name one next step for each.
 
 ## 6. Wrap-up and contributions (1 min)
 
